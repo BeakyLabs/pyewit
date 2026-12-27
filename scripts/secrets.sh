@@ -30,6 +30,7 @@ case "$mode" in
       printf 'head=%s\nreachable=%s\nshallow=false\n' "$head" "$count"
       git for-each-ref --format='%(objectname) %(refname)'
     } >reports/gitleaks-history-scope.txt
-    scan git --log-opts="--all" ;;
+    # Include merge resolutions while traversing every parent.
+    scan git --log-opts="--all --diff-merges=first-parent" ;;
   *) exit 2 ;;
 esac

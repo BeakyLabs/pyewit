@@ -113,12 +113,10 @@ def probe_commit(root, path, number, rule, value, line):
 
 
 def check_ref_coverage(root, existing):
-    """Add two independent trees outside HEAD, reachable only by the indicated ref."""
+    """Exercise independent branch, tag and merge changes outside HEAD."""
     expected = existing.copy()
-    for ref, name in [
-        ("refs/remotes/origin/other-test-branch", "branch-probe.txt"),
-        ("refs/tags/other-test-tag", "tag-probe.txt"),
-    ]:
+
+    def probe(name, *parents):
         marker = "FORGIA_TEST_MARKER_" + secrets.token_hex(12).upper()
         blob = command(
             root, "git", "hash-object", "-w", "--stdin", stdin=marker + "\n"
@@ -126,25 +124,37 @@ def check_ref_coverage(root, existing):
         tree = command(
             root, "git", "mktree", stdin=f"100644 blob {blob}\t{name}\n"
         ).strip()
-        commit = git(root, "commit-tree", tree, "-m", "temporary ref probe")
+        commit = git(root, "commit-tree", tree, *parents, "-m", "temporary ref probe")
+        expected[f"{commit}:{name}:forgia-test-sentinel:1"] = 1
+        return commit
+
+    # Only the second parent contains its marker. The merge adds a different one.
+    other = probe("second-parent-probe.txt")
+    for ref, commit in [
+        ("refs/remotes/origin/other-test-branch", probe("branch-probe.txt")),
+        ("refs/tags/other-test-tag", probe("tag-probe.txt")),
+        (
+            "refs/remotes/origin/other-test-merge",
+            probe("merge-probe.txt", "-p", "HEAD", "-p", other),
+        ),
+    ]:
         git(root, "update-ref", ref, commit, "")
         if (
             git(root, "for-each-ref", "--contains", commit, "--format=%(refname)")
             != ref
         ):
             raise RuntimeError("probe must be reachable only from its own ref")
-        expected[f"{commit}:{name}:forgia-test-sentinel:1"] = 1
 
     history(root, expected)
     evidence = (root / "reports/gitleaks-history-scope.txt").read_text().splitlines()
-    for ref in git(
-        root, "for-each-ref", "--format=%(objectname) %(refname)"
-    ).splitlines():
-        if ref not in evidence:
-            raise RuntimeError("history report omitted a reference")
-    if "reachable=" + git(root, "rev-list", "--all", "--count") not in evidence:
-        raise RuntimeError("incorrect reachable commit count")
-    print("history detects independent branch-only and tag-only probes")
+    if evidence != [
+        "head=" + git(root, "rev-parse", "HEAD"),
+        "reachable=" + git(root, "rev-list", "--all", "--count"),
+        "shallow=false",
+        *git(root, "for-each-ref", "--format=%(objectname) %(refname)").splitlines(),
+    ]:
+        raise RuntimeError("incorrect history scope")
+    print("history detects branch, tag, second-parent and merge probes")
 
     shallow = root.parent / "shallow"
     command(
