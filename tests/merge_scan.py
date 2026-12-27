@@ -1,5 +1,6 @@
 """Probe outgoing ranges in a disposable repository. No network or ref publication."""
 
+import argparse
 import shutil
 import tempfile
 from pathlib import Path
@@ -101,6 +102,36 @@ def ranges(root):
         print(f"outgoing merge graph: {location} OK", flush=True)
 
 
+def clean_preflight(root):
+    """Run the full positive path once, outside the regular negative suite."""
+    command(Path.cwd(), "git", "clone", "-q", "--no-local", str(Path.cwd()), str(root))
+    git(root, "config", "user.name", "Local range probe")
+    git(root, "config", "user.email", "fixture@example.invalid")
+    base = git(root, "rev-parse", "HEAD")
+    tip, _, _ = graph(root, base, "clean")
+    scan(
+        root,
+        "outgoing",
+        {},
+        ".githooks/pre-push",
+        stdin=f"refs/heads/probe {tip} refs/heads/probe {base}\n",
+    )
+    scan(root, "outgoing", {}, "scripts/quality.sh", "preflight", base)
+    if (root / "reports/commit.txt").read_text().strip() != tip:
+        raise RuntimeError("wrong clean merge tip")
+    print("clean merge accepted by pre-push and full preflight", flush=True)
+
+
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--clean-preflight",
+        action="store_true",
+        help="also run a full positive preflight with Docker in a temporary clone of HEAD",
+    )
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory() as directory:
         ranges(Path(directory))
+    if args.clean_preflight:
+        with tempfile.TemporaryDirectory() as directory:
+            clean_preflight(Path(directory) / "positive")

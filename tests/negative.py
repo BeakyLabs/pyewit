@@ -6,6 +6,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from metrics import within_limit
+
 from reports import check
 
 
@@ -59,6 +61,100 @@ def secrets(root):
     blocks("history", "scripts/secrets.sh", "history")
 
 
+def lint_and_modules(root):
+    # Exercise the actual gates in a repository with no custom hook configuration.
+    for name in ("cmd", "internal", "scripts", "tests", ".github"):
+        shutil.copytree(name, root / name, ignore=shutil.ignore_patterns("__pycache__"))
+    for name in (
+        "go.mod",
+        "go.sum",
+        ".golangci.yml",
+        ".gitleaks.toml",
+        ".gitleaksignore",
+        ".gitignore",
+    ):
+        shutil.copy(name, root)
+    command(root, "git", "init", "-q")
+    command(root, "git", "config", "user.name", "Local quality probe")
+    command(root, "git", "config", "user.email", "fixture@example.invalid")
+    config = root / ".golangci.yml"
+    original = config.read_text()
+    # A deliberately unmatched path triggers one configuration warning and
+    # excludes no real files. The linter itself must exit successfully.
+    config.write_text(
+        original.replace(
+            "issues:",
+            """  exclusions:
+    warn-unused: true
+    paths:
+      - "^absent-fixture-dir/"
+issues:""",
+            1,
+        )
+    )
+    command(root, "git", "add", ".")
+    command(root, "git", "commit", "-qm", "isolated warning")
+    output = command(root, "golangci-lint", "run", "--timeout=5m")
+
+    def single_warning(text):
+        if (
+            text.count("level=warning") != 1
+            or "absent-fixture-dir" not in text
+            or "0 issues." not in text
+            or "level=error" in text
+        ):
+            raise RuntimeError("expected exactly one lint warning, no issue")
+
+    single_warning(output)
+    for args in (("quick",), ("preflight", "HEAD")):
+        single_warning(command(root, "scripts/quality.sh", *args, fail=True))
+    print("one real warning, zero issues, exit 0: quick and preflight rejected")
+    config.write_text(original)
+    # A local replacement keeps this independent of both a registry and network.
+    module = root / "unused"
+    module.mkdir()
+    original = (root / "go.mod").read_text()
+    (module / "go.mod").write_text(
+        original.replace("github.com/FucinaLabs/forgIA", "example.invalid/unused")
+    )
+    (root / "go.mod").write_text(
+        original
+        + "\nrequire example.invalid/unused v1.0.0\nreplace example.invalid/unused => ./unused\n"
+    )
+    diff = command(root, "scripts/quality.sh", "quick", fail=True)
+    if "-require example.invalid/unused v1.0.0" not in diff:
+        raise RuntimeError("unused dependency not detected")
+    print("unused module rejected separately by go mod tidy -diff")
+
+
+def duplicate_tests(root):
+    # Identical token windows on two Go test lines in one component. The
+    # unrelated component only adds unique tokens to the global denominator.
+    block = ", ".join(str(n) for n in range(60))
+    for name in ("A", "B"):
+        (root / f"internal/runner/probe_{name}_test.go").write_text(
+            f"package runner\n\nvar Probe{name} = []int{{{block}}}\n"
+        )
+    padding = ",\n".join(f"\t{n}" for n in range(1000, 1500))
+    (root / "internal/shared/distinct_test.go").write_text(
+        f"package shared\n\nvar Padding = []int{{\n{padding},\n}}\n"
+    )
+    command(root, "go", "test", "./internal/runner", "./internal/shared")
+    log = command(root, "python3", "tests/metrics.py", "--quick", fail=True)
+    table = json.loads((root / "reports/duplication.json").read_text())
+    offenders = {k for k, v in table.items() if not within_limit(*v)}
+    total = [sum(row[i] for row in table.values()) for i in (0, 1)]
+    if (
+        "duplication exceeds 0.5%" not in log
+        or offenders != {"runner"}
+        or table["runner"][0] != 2
+        or not within_limit(*total)
+        or total[0] * 200 >= total[1]
+    ):
+        raise RuntimeError(f"unexpected duplicate fixture counts {table}")
+    print("test duplication blocked: runner", table["runner"], "aggregate", total)
+
+
 def defects(root):
     for path in ["cmd", "internal"]:
         shutil.copytree(path, root / path)
@@ -84,6 +180,7 @@ def defects(root):
     hits, total = metrics["shared"]["branches"]
     if hits >= total:
         raise RuntimeError("uncovered branch not detected")
+    file.unlink()
     try:
         check(root, "missing")
     except FileNotFoundError:
@@ -95,7 +192,9 @@ def defects(root):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
         secrets(Path(temp) / "secrets")
+        lint_and_modules(Path(temp) / "quality")
         defects(Path(temp) / "broken")
+        duplicate_tests(Path(temp) / "broken")
     print(
         "negative inputs rejected • types, unused, reports, both hooks, current, history"
     )
