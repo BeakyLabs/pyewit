@@ -44,6 +44,11 @@ def inspect():
         guard(paths[-1] == ".githooks", "custom core.hooksPath preserved")
         return True
 
+    if worktree_config():
+        guard(
+            not config("--worktree", "--get-all", "forgia.managedHooks"),
+            "existing activation metadata preserved",
+        )
     directory = Path(git("rev-parse", "--git-path", "hooks"))
     if directory.exists():
         for path in directory.iterdir():

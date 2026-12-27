@@ -38,6 +38,8 @@ def pins(arch):
             continue
         require(name not in selected, f"duplicate pin for {name}")
         require(Path(asset).name == asset or name == "govulncheck", "invalid asset")
+        pattern = r"h1:[A-Za-z0-9+/]{43}=" if name == "govulncheck" else r"[a-f0-9]{64}"
+        require(re.fullmatch(pattern, digest), f"invalid digest for {name}")
         selected[name] = project, version, asset, digest
     require(selected.keys() == ALL, f"incomplete lock for {arch}")
     require(
@@ -54,6 +56,10 @@ def layout():
     require(arch, "Linux amd64 or arm64 required")
     spec = pins(arch)
     key = f"linux-{arch}-{spec['go'][1]}-{sha(LOCK)}"
+    require(
+        os.environ.get("HOME") and Path(os.environ["HOME"]).is_absolute(),
+        "absolute HOME required",
+    )
     home = Path.home().resolve()
     require(home.is_absolute() and ":" not in str(home), "invalid HOME for PATH")
     root = home / ".local/share/forgia" / key
@@ -215,6 +221,11 @@ def main():
             {"gitleaks"} if mode == "secrets" else QUICK if mode == "quick" else ALL
         )
         verify(spec, root, cache, required)
+    if mode == "check":
+        print(
+            "Verified " + ", ".join(f"{name} {spec[name][1]}" for name in sorted(spec)),
+            file=sys.stderr,
+        )
     print(root)
 
 

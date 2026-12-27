@@ -10,7 +10,8 @@ export PYTHONDONTWRITEBYTECODE=1
 quick() {
   scripts/secrets.sh staged
   git diff --cached --check
-  test -z "$(gofmt -l cmd internal scripts)" || { echo "Run gofmt"; exit 1; }
+  unformatted=$(gofmt -l cmd internal scripts)
+  test -z "$unformatted" || { echo "Run gofmt"; exit 1; }
   go mod tidy -diff
   go vet ./...
   golangci-lint run --timeout=5m >reports/lint.log 2>&1 || { cat reports/lint.log; exit 1; }

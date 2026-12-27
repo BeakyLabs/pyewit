@@ -228,6 +228,19 @@ def verify(root, cold):
     executable(default, "exit 1")
     run("scripts/setup.sh", failure="existing executable")
     default.unlink()
+    if cold:
+        # Corrupt the first cached asset before any extraction or module install.
+        arch = prefix.name.split("-")[1]
+        assets = (repo / "scripts/tools.lock").read_text().splitlines()
+        digest = next(
+            line.split()[-1] for line in assets if line.startswith(arch + " ")
+        )
+        bad = home / ".cache/forgia/downloads" / arch / digest
+        bad.parent.mkdir(parents=True)
+        bad.write_bytes(b"damaged archive")
+        run("scripts/setup.sh", failure="bad cached asset")
+        require(not prefix.exists(), "bad archive installed")
+        bad.unlink()
     run("scripts/setup.sh")
     receipt = prefix / "receipt.json"
     stamp = receipt.stat().st_mtime_ns

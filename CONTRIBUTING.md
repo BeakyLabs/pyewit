@@ -1,18 +1,40 @@
 # Contributing to ForgIA
 
-Use a complete Git clone on Linux amd64 or arm64. Install Go 1.27.5, Python 3.11+, Git, curl, tar, GNU coreutils and Docker with the Compose plugin. The test account must be able to run Docker. Run only on a trusted local daemon. Commands below assume the repository root and an upstream `origin/develop/0.2.0`. A checkout without that ref can provide the verified development base commit as the last argument to `intermediate` or `preflight`.
+## Development setup
+
+Use a trusted, full clone on Linux amd64 or arm64, a writable user home outside the checkout, Git with worktree configuration and support for this repository's object format, Python 3.11+, curl, CA certificates, GNU tar, gzip and standard Linux utilities. Use your own account. No administrator access, shell profile edits or IDE settings are needed. The tools below are for contributions. See the [README](README.md) for running the product.
+
+Run this once from the root of each development worktree.
 
 ```sh
-export FORGIA_TOOLS="$HOME/.local/forgia-tools"
-scripts/tools.sh "$FORGIA_TOOLS"
-export PATH="$FORGIA_TOOLS:$PATH"
-git config core.hooksPath .githooks
+scripts/setup.sh
+```
+
+Setup checks for conflicting hooks before installation. It reuses verified tools, activates the tracked hooks and runs `scripts/doctor.sh`. A relative `core.hooksPath=.githooks` already in use is preserved. If Git has no active hook path, setup enables native worktree configuration when safe and sets the path only in this worktree. It stops on custom paths, existing executable hooks in the default location or incompatible shared settings. Review those settings with their owner. Keep all existing protections.
+
+Use ordinary `git commit` and `git push`. For a branch with no upstream, use **Publish Branch** in VS Code or `git push -u origin <current-branch>` once. The first publication requires `origin/develop/0.2.0` locally. Check it with `git rev-parse --verify origin/develop/0.2.0`. Setup leaves remotes, upstreams and push preferences untouched.
+
+### VS Code and Remote SSH
+
+Open the correct worktree and select its branch in Source Control. Run setup with the account that runs Git, on the remote Linux host for Remote SSH. Restarting a terminal or exporting variables is unnecessary. To verify either client, use a throwaway clone with a local bare remote and the previous development branch available. In Source Control, commit a harmless edit, publish the branch, then commit a second edit and choose **Push**. Inspect **Git: Show Git Output**, the reports and the remote tip. A deliberately broken Go change must block the operation. Correct it before retrying. Repeat on the SSH host to test its own environment.
+
+### Tool lifecycle
+
+- `scripts/tools.sh` installs the same locked tools for setup and CI. The Go version must match `go.mod`. SHA-256 checks precede extraction of Go and release assets. Go installs the pinned govulncheck module with checksum verification. The installer checks the embedded module version and checksum. It records local fingerprints for the Go distribution and tools. Protect your home and installation receipts.
+- `scripts/env.sh` selects the matching bundle and checks integrity and versions before use. Tools live in `~/.local/share/forgia/<key>`. Build, module and lint caches use `~/.cache/forgia/<key>`. The key includes Linux architecture, Go version and the lock digest. Verified downloads are reused by architecture and digest. Keep these directories outside the checkout.
+- Run `scripts/doctor.sh` for diagnostics. After a lock update run `scripts/setup.sh` again. If a check reports damage, move the indicated bundle or cached asset aside, review the cause and repeat setup. Missing tools and failed checks block the operation. Setup needs network access for uncached assets and Go modules. Hooks never install tools. Go toolchain switching, module fetching and VCS downloads are disabled during local checks. The current module has no external dependencies. Git transport, the full security preflight, vulnerability databases and container image pulls can require network access.
+- To retire a worktree, `scripts/setup.sh --remove` removes only the hook activation owned by this setup. It retains existing hook paths, the Git worktree extension and shared downloads. Use the paths printed by doctor to retire a specific bundle and its matching cache only after all checkouts using that key have been retired. Never delete the shared parent directory to remove a single version.
+
+### Reproduce the checks
+
+```sh
 scripts/quality.sh quick
 scripts/quality.sh intermediate
 scripts/quality.sh preflight
+python3 -B tests/environment.py
 ```
 
-The installer verifies SHA-256 digests from `scripts/tools.lock` for the installed architecture. Go resolves the pinned govulncheck module through its module checksum mechanism. Tool downloads, vulnerability databases and the PostgreSQL image require network access. No application credentials are needed. Keep tool binaries and caches outside the checkout.
+Run the environment test as an unprivileged user after committing. It copies the verified bundle to a temporary home, uses a complete standalone clone of HEAD, exercises both hooks and pushes only to a temporary local bare repository. Use `--cold` for an explicit fresh installation with downloads. The full preflight also requires a trusted local Docker daemon and Compose v2.24+. If the previous development ref is missing, supply its verified commit as the last argument to `intermediate` or `preflight`.
 
 ## Checks
 
