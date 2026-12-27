@@ -3,9 +3,17 @@
 import json
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
-from metrics import validate, within_limit
+from metrics import (
+    duplication_counts,
+    expected_counts,
+    sources,
+    validate,
+    verify_profile,
+    within_limit,
+)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.scan import verify_security
@@ -17,10 +25,12 @@ def check(directory, sha):
 
     if (directory / "commit.txt").read_text().strip() != sha:
         raise ValueError("wrong commit")
-    components = {"platform", "runner", "gateway", "sandboxmanager", "shared"}
-    validate(data("coverage"), components | {"total"})
+    with tempfile.TemporaryDirectory() as work:
+        items = list(sources(Path(work)))
+    validate(data("coverage"), expected_counts(items))
+    verify_profile(directory, items)
     duplicate = data("duplication")
-    if set(duplicate) != components or not all(
+    if duplicate != duplication_counts(items) or not all(
         within_limit(*row) for row in duplicate.values()
     ):
         raise ValueError("duplication")

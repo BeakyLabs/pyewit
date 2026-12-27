@@ -31,10 +31,15 @@ def sources(work):
 
 
 def within_limit(copies, total):
-    return total > 0 and copies * 200 <= total
+    return (
+        type(copies) is int
+        and type(total) is int
+        and total > 0
+        and 0 <= copies * 200 <= total
+    )
 
 
-def duplicates(items):
+def duplication_counts(items):
     counts = collections.defaultdict(set)
     matches = collections.defaultdict(set)
     windows = {}
@@ -51,7 +56,11 @@ def duplicates(items):
                 matches[component].update(extent)
             else:
                 windows[key] = component, extent
-    result = {k: [len(matches[k]), len(v)] for k, v in counts.items()}
+    return {k: [len(matches[k]), len(v)] for k, v in counts.items()}
+
+
+def duplicates(items):
+    result = duplication_counts(items)
     save("duplication", result)
     if not all(within_limit(*row) for row in result.values()):
         raise RuntimeError("duplication exceeds 0.5%")
@@ -108,15 +117,80 @@ func phaseProbe(id string, result bool) bool {
     }
 
 
-def validate(result, names):
-    if set(result) != names or not result:
+COMPONENTS = {"platform", "runner", "gateway", "sandboxmanager", "shared"}
+
+
+def expected_counts(items):
+    counts = {}
+    for component, item in items:
+        if item["File"].endswith("_test.go"):
+            continue
+        row = counts.setdefault(component, dict.fromkeys(METRICS, 0))
+        row["lines"] += len(set(item["Lines"] or []))
+        row["functions"] += len(item["Funcs"] or [])
+        row["branches"] += 2 * len(item["Conditions"] or [])
+        row["statements"] += item["Statements"]
+    if set(counts) != COMPONENTS:
+        raise ValueError("unexpected source components")
+    return counts
+
+
+def validate(result, expected):
+    if (
+        not isinstance(result, dict)
+        or set(result) != set(expected) | {"total"}
+        or not expected
+    ):
         raise ValueError("missing component report")
     for component, metrics in result.items():
-        if set(metrics) != set(METRICS):
+        if not isinstance(metrics, dict) or set(metrics) != set(METRICS):
             raise ValueError("missing metric")
-        for key, (hits, total) in metrics.items():
+        for key, pair in metrics.items():
+            if (
+                not isinstance(pair, list)
+                or len(pair) != 2
+                or any(type(n) is not int or n < 0 for n in pair)
+            ):
+                raise ValueError(f"{component}: invalid {key} count")
+            hits, total = pair
             if hits != total or (not total and key != "branches"):
                 raise ValueError(f"{component}: incomplete {key}")
+            if component != "total" and total != expected[component][key]:
+                raise ValueError(f"{component}: source mismatch for {key}")
+    for key in METRICS:
+        totals = [sum(result[c][key][index] for c in expected) for index in (0, 1)]
+        if totals != result["total"][key]:
+            raise ValueError(f"incorrect total for {key}")
+
+
+def verify_profile(directory, items):
+    """Check that the Go profile independently accounts for the application files."""
+    profile = directory / "coverage.out"
+    lines = profile.read_text().splitlines()
+    if not lines or lines[0] != "mode: set":
+        raise ValueError("unexpected profile mode")
+    statements = collections.Counter()
+    for block in lines[1:]:
+        filename, raw = block.split(":", 1)
+        first, start, last, end, count, hits = map(int, re.split("[., ]", raw))
+        if (
+            min(first, start, last, end) < 1
+            or count < 0
+            or hits not in (0, 1)
+            or (count and not hits)
+        ):
+            raise ValueError("invalid or uncovered profile block")
+        statements[filename.split("/", 3)[-1]] += count
+    files = {
+        i["File"]: i["Statements"]
+        for _, i in items
+        if not i["File"].endswith("_test.go")
+    }
+    if dict(statements) != files:
+        raise ValueError("profile counts differ from source")
+    functions = run("go", "tool", "cover", f"-func={profile}")
+    if functions != (directory / "functions.txt").read_text():
+        raise ValueError("inconsistent function report")
 
 
 def coverage(work, items):
@@ -173,9 +247,7 @@ def coverage(work, items):
         for key in METRICS
     }
     save("coverage", result)
-    validate(
-        result, {"platform", "runner", "gateway", "sandboxmanager", "shared", "total"}
-    )
+    validate(result, expected_counts(items))
 
 
 if __name__ == "__main__":

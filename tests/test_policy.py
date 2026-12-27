@@ -1,3 +1,4 @@
+import copy
 import hashlib
 import json
 import subprocess
@@ -5,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from metrics import METRICS, validate, within_limit
+from metrics import METRICS, expected_counts, sources, validate, within_limit
 
 from scripts.scan import (
     REQUIRED,
@@ -86,11 +87,48 @@ class Quality(unittest.TestCase):
         self.assertTrue(within_limit(1, 200))
         self.assertFalse(within_limit(1, 199))
         self.assertTrue(within_limit(1, 199 + 10000))
-        row = {key: [1, 1] for key in METRICS}
-        with self.assertRaises(ValueError):
-            validate({"test": row}, {"test", "missing"})
-        with self.assertRaises(ValueError):
-            validate({"test": row | {"branches": [99999, 100000]}}, {"test"})
+        self.assertFalse(within_limit(-1, 200))
+
+    def test_coverage_from_sources(self):
+        with tempfile.TemporaryDirectory() as work:
+            expected = expected_counts(sources(Path(work)))
+        valid = {
+            name: {k: [v, v] for k, v in counts.items()}
+            for name, counts in expected.items()
+        }
+        valid["total"] = {
+            k: [sum(row[k] for row in expected.values())] * 2 for k in METRICS
+        }
+        validate(valid, expected)
+        self.assertEqual(valid["runner"]["branches"], [0, 0])
+        self.assertEqual(valid["sandboxmanager"]["branches"], [0, 0])
+        self.assertGreater(valid["platform"]["branches"][1], 0)
+        for component, key, counts in [
+            ("total", "lines", [1, 1]),
+            ("platform", "branches", [0, 0]),
+            ("shared", "lines", [-1, -1]),
+            ("gateway", "functions", [True, True]),
+            ("platform", "functions", [2.0, 2.0]),
+            ("shared", "lines", [1]),
+            ("total", "branches", [99999, 100000]),
+            ("gateway", "lines", [3, 2]),
+        ]:
+            report = copy.deepcopy(valid)
+            report[component][key] = counts
+            with (
+                self.subTest(component=component, key=key, counts=counts),
+                self.assertRaises(ValueError),
+            ):
+                validate(report, expected)
+        for key in METRICS:
+            report = copy.deepcopy(valid)
+            for name in ("platform", "total"):
+                report[name][key] = [n - 1 for n in report[name][key]]
+            with self.assertRaisesRegex(ValueError, "source mismatch"):
+                validate(report, expected)
+        del valid["shared"]
+        with self.assertRaisesRegex(ValueError, "missing component"):
+            validate(valid, expected)
 
     def test_severity(self):
         for label in ["CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"]:

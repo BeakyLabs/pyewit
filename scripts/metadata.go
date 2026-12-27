@@ -23,6 +23,7 @@ type lexeme struct {
 type source struct {
 	File       string
 	Lines      []int
+	Statements int
 	Funcs      []int
 	Conditions []location
 	Tokens     []lexeme
@@ -38,7 +39,10 @@ func (s *source) describe(f *token.File, n ast.Node) {
 		s.Lines = append(s.Lines, line)
 	case *ast.ForStmt, *ast.RangeStmt, *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt:
 		panic("extend branch measurement for " + s.File)
-	case *ast.BlockStmt, *ast.EmptyStmt:
+	case *ast.BlockStmt:
+		// Go counts the initializer as part of its if, not a second statement.
+		s.Statements += len(node.List)
+	case *ast.EmptyStmt:
 		return
 	case ast.Stmt:
 		s.Lines = append(s.Lines, line)
