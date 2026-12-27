@@ -1,0 +1,8 @@
+title = "ForgIA"
+[extend]
+useDefault = true
+
+[[rules]]
+id = "forgia-test-sentinel"
+description = "Synthetic secret check"
+regex = '''FORGIA_TEST_MARKER_[A-Z0-9]{24}'''

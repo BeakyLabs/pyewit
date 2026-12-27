@@ -1,0 +1,8 @@
+services:
+  platform:
+    image: ${FORGIA_IMAGE_PREFIX:-ghcr.io/fucinalabs}/forgia:${FORGIA_VERSION:-0.3.0}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      FORGIA_DB_ADDRESS: ${FORGIA_DB_ADDRESS:?set FORGIA_DB_ADDRESS to host:port}

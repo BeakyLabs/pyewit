@@ -1,0 +1,7 @@
+*
+!bin/
+bin/*
+!bin/platform
+!bin/gateway
+!bin/runner
+!bin/sandboxmanager

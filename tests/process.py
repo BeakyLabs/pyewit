@@ -1,0 +1,74 @@
+"""Exercise the actual foreground binaries. No services or network required."""
+
+import select
+import subprocess
+from pathlib import Path
+
+SETTINGS = {
+    "platform": {"FORGIA_DB_ADDRESS": "[::1]:5432"},
+    "gateway": {
+        "FORGIA_GATEWAY_DATA": "/test/db",
+        "FORGIA_GATEWAY_KEY_FILE": "/test/key",
+    },
+    "runner": {"FORGIA_RUNNER_DATA": "/test/runner"},
+    "sandboxmanager": {"FORGIA_SANDBOX_ROOT": "/test/sandboxes"},
+}
+
+
+def exercise(directory, extra=None):
+    for role, settings in SETTINGS.items():
+        binary = directory / role
+        env = settings | (extra or {})
+        with subprocess.Popen(
+            [binary, "serve"],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        ) as process:
+            try:
+                if not select.select([process.stdout], [], [], 10)[0]:
+                    raise RuntimeError(f"{role} startup timeout")
+                first = process.stdout.readline()
+                process.terminate()
+                out, err = process.communicate(timeout=10)
+                if (process.returncode, first, out, err) != (
+                    0,
+                    f"{role} started (process only)\n",
+                    f"{role} stopped\n",
+                    "",
+                ):
+                    raise RuntimeError(f"{role} lifecycle failed")
+            finally:
+                if process.poll() is None:
+                    process.kill()
+        for args in [[], ["migrate"], ["serve", "extra"]]:
+            reject(binary, args, env, "serve")
+        for key in settings:
+            for value in ("", "private-marker", "/", "/x/../y"):
+                reject(binary, ["serve"], env | {key: value}, key)
+    for endpoint in [":1", "x:0", "x:65536", "x:http", "private-marker@host:5432"]:
+        reject(
+            directory / "platform",
+            ["serve"],
+            (extra or {}) | {"FORGIA_DB_ADDRESS": endpoint},
+            "FORGIA_DB_ADDRESS",
+        )
+
+
+def reject(binary, args, env, expected):
+    result = subprocess.run(
+        [binary, *args], check=False, env=env, text=True, capture_output=True, timeout=5
+    )
+    if (
+        result.returncode != 2
+        or expected not in result.stderr
+        or result.stdout
+        or "private-marker" in result.stderr
+    ):
+        raise RuntimeError(f"{binary.name}: invalid rejection for {expected}")
+
+
+if __name__ == "__main__":
+    exercise(Path("bin"))
+    print("foreground processes and invalid configurations OK")
