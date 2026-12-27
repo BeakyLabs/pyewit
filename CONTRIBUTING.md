@@ -1,0 +1,35 @@
+# Contributing to ForgIA
+
+Use a complete Git clone on Linux amd64 or arm64. Install Go 1.27.5, Python 3.11+, Git, curl, tar, GNU coreutils and Docker with the Compose plugin. The test account must be able to run Docker. Run only on a trusted local daemon. Commands below assume the repository root and an upstream `origin/develop/0.2.0`. A checkout without that ref can provide the verified development base commit as the last argument to `intermediate` or `preflight`.
+
+```sh
+export FORGIA_TOOLS="$HOME/.local/forgia-tools"
+scripts/tools.sh "$FORGIA_TOOLS"
+export PATH="$FORGIA_TOOLS:$PATH"
+git config core.hooksPath .githooks
+scripts/quality.sh quick
+scripts/quality.sh intermediate
+scripts/quality.sh preflight
+```
+
+The installer verifies SHA-256 digests from `scripts/tools.lock` for the installed architecture. Go resolves the pinned govulncheck module through its module checksum mechanism. Tool downloads, vulnerability databases and the PostgreSQL image require network access. No application credentials are needed. Keep tool binaries and caches outside the checkout.
+
+## Checks
+
+- Before commit, `quick` checks staged contents with Gitleaks and runs whitespace, gofmt, module tidiness, vet, golangci-lint including dupl and unused code, Ruff, workflow lint and duplication gates. Keep source and index consistent.
+- Before a push, the hook checks the outgoing range and requires the checked-out tip. `intermediate` adds Go tests, isolated import graph violations, policy tests, builds and process checks. For a first push it compares with the previous development branch.
+- `preflight` requires a clean checkout. It scans the tracked snapshot, runs intermediate checks, instruments isolated builds, tries deliberate defects and synthetic secret markers, builds local images and exercises all six packages. It creates temporary projects with dedicated volumes and removes only those projects and volumes. Local test images remain tagged for inspection.
+- `scripts/secrets.sh history` scans all reachable history including removed files. Run it on a full clone. The scheduled job runs separately on the default branch once the workflow is available there. Resolve every finding before approval. Never commit real secrets, ignore rules or baseline exceptions.
+- The [workflow](.github/workflows/quality.yml) uses the same scripts. Review only reports associated with the exact commit. The ignored `reports/` directory includes the commit ID, coverage, duplicate counts, redacted secret scans and full security reports. Protect reports against unauthorized access. Review report contents before sharing. Previous runs are retained locally under `.quality-*/`.
+
+## Measurement
+
+Application scope comprises `cmd` and `internal`. Report each component with its entry point and count shared code once. Go statement profiles come from covered binaries and `covdata`. Executable lines are distinct statement start lines from the Go AST mapped to profile blocks. Function counts come from function declarations and the function profile. For branches, a separate temporary build records both Boolean outcomes of each if condition and its short-circuit operands. Zero conditions means not applicable. This is separate from Go statement coverage. Extend the probe before adding unsupported control structures. All measurable counts must be complete before rounding. Test and build harness code is outside application coverage.
+
+For duplication, scan Go files including Go tests with dupl and measure the union of lines in identical runs of at least 100 Go tokens across files or positions. Count both occurrences against their owning components. The denominator is all distinct token-bearing lines per component, excluding comments. The maximum is 0.5% for every component. No aggregate can override a failure.
+
+## Security and changes
+
+OSV-Scanner and Trivy block High and Critical findings. govulncheck blocks any reachable vulnerable symbol. Opengrep uses the repository rules and blocks ERROR. Preserve lower levels in the report. Missing, interrupted or failed scans block verification. Never print raw secret values.
+
+Keep each executable independent. Shared code cannot import service code. Include a regression for each behavior change and test error paths without external accounts. Frontend, browser checks, worker execution, database migrations, backup and restore checks will accompany the relevant functionality. This preview has no user-facing HTTP endpoint.
