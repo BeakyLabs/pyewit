@@ -50,6 +50,7 @@ case "${1:-}" in
     intermediate "$@"
     python3 tests/metrics.py
     python3 tests/negative.py
+    python3 tests/merge_scan.py
     export FORGIA_IMAGE_PREFIX="localhost/forgia-test-$(python3 -c 'import secrets; print(secrets.token_hex(8))')"
     export FORGIA_VERSION=0.3.0
     scripts/images.sh

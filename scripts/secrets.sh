@@ -7,6 +7,10 @@ scan() {
   gitleaks "$@" --config .gitleaks.toml --redact=100 --ignore-gitleaks-allow --no-banner \
     --report-format json --report-path "reports/gitleaks-$mode.json"
 }
+# Show merge resolutions without pruning traversal of any parent.
+scan_commits() {
+  scan git --log-opts="$1 --diff-merges=first-parent"
+}
 mode=$1
 case "$mode" in
   staged) scan git --pre-commit --staged ;;
@@ -15,7 +19,7 @@ case "$mode" in
     tip=${3:-HEAD}
     git rev-parse --verify "$base^{commit}" >/dev/null
     git rev-parse --verify "$tip^{commit}" >/dev/null
-    scan git --log-opts="$base..$tip" ;;
+    scan_commits "$base..$tip" ;;
   current)
     tree=$(mktemp -d)
     trap 'rm -rf "$tree"' EXIT
@@ -32,7 +36,6 @@ case "$mode" in
       printf 'head=%s\nreachable=%s\nshallow=false\n' "$head" "$count"
       git for-each-ref --format='%(objectname) %(refname)'
     } >reports/gitleaks-history-scope.txt
-    # Include merge resolutions while traversing every parent.
-    scan git --log-opts="--all --diff-merges=first-parent" ;;
+    scan_commits --all ;;
   *) exit 2 ;;
 esac

@@ -1,0 +1,106 @@
+"""Probe outgoing ranges in a disposable repository. No network or ref publication."""
+
+import shutil
+import tempfile
+from pathlib import Path
+
+from history import git, scan
+from negative import command
+
+RULE = "forgia-test-sentinel"
+
+
+def graph(root, base, location):
+    """Two divergent parents, a merge, then a tip identical to the clean base."""
+    tree = git(root, "rev-parse", base + "^{tree}")
+    entries = git(root, "ls-tree", tree) + "\n"
+    marker = "FORGIA_TEST_MARKER_" + "Z" * 24
+    expected = {}
+
+    def commit(label, *parents):
+        data = marker if label == location else label
+        blob = command(
+            root, "git", "hash-object", "-w", "--stdin", stdin=data + "\n"
+        ).strip()
+        snapshot = command(
+            root, "git", "mktree", stdin=entries + f"100644 blob {blob}\t{label}.txt\n"
+        ).strip()
+        args = [arg for parent in parents for arg in ("-p", parent)]
+        sha = git(root, "commit-tree", snapshot, *args, "-m", label)
+        if label == location:
+            expected[f"{sha}:{label}.txt:{RULE}:1"] = 1
+        return sha
+
+    first = commit("first", base)
+    other = commit("second", base)
+    merged = commit("merge", first, other)
+    tip = git(root, "commit-tree", tree, "-p", merged, "-m", "clean tip")
+    git(root, "switch", "--quiet", "--detach", tip)
+    git(root, "branch", f"case-{location}", tip)
+    if git(root, "diff", "--name-only", base, tip):
+        raise RuntimeError("expected identical endpoints")
+    return tip, expected, marker
+
+
+def ranges(root):
+    for name in (
+        ".gitleaks.toml",
+        ".gitleaksignore",
+        ".gitignore",
+        "go.mod",
+        "scripts",
+        ".githooks",
+    ):
+        source = Path(name)
+        if source.is_dir():
+            shutil.copytree(
+                source, root / name, ignore=shutil.ignore_patterns("__pycache__")
+            )
+        else:
+            shutil.copy(source, root)
+    git(root, "init", "-q")
+    git(root, "config", "user.name", "Local range probe")
+    git(root, "config", "user.email", "fixture@example.invalid")
+    git(root, "add", ".")
+    git(root, "commit", "-qm", "clean base")
+    base = git(root, "rev-parse", "HEAD")
+    for location in ("merge", "second", "clean"):
+        tip, expected, marker = graph(root, base, location)
+        scan(
+            root,
+            "outgoing",
+            expected,
+            "scripts/secrets.sh",
+            "outgoing",
+            base,
+            tip,
+            probe=marker,
+        )
+        if expected:
+            scan(
+                root,
+                "outgoing",
+                expected,
+                ".githooks/pre-push",
+                stdin=f"refs/heads/probe {tip} refs/heads/probe {base}\n",
+                probe=marker,
+            )
+            scan(
+                root,
+                "outgoing",
+                expected,
+                "scripts/quality.sh",
+                "preflight",
+                base,
+                probe=marker,
+            )
+            if (root / "reports/gitleaks-current.json").read_text().strip() != "[]":
+                raise RuntimeError(
+                    "expected a clean snapshot before outgoing rejection"
+                )
+        print(f"outgoing merge graph: {location} OK", flush=True)
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as directory:
+        ranges(Path(directory))
