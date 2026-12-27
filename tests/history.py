@@ -192,10 +192,9 @@ def verify(root):
     history(root, first)
     git(root, "rm", "-q", "--", "probe.txt")
     git(root, "commit", "-qm", "retire temporary marker")
-    # Keep the synthetic key above the generic rule's 3.5-bit entropy floor.
-    # Unconstrained random hex occasionally falls below it, even at 36 chars.
-    rng = secrets.SystemRandom()
-    value = "".join(rng.sample("0123456789abcdef" * 2, 32)) + secrets.token_hex(2)
+    # Each hex digit twice, in a fixed order. Random keys can miss the rule
+    # even above its entropy floor. Always exercise the same synthetic case.
+    value = bytes(range(0, 256, 17)).hex()
     second = probe_commit(root, DIAGNOSTICS, 290, GENERIC, value, f'api_key="{value}"')
     history(root, first | second)
     print("both new findings still block full history")
