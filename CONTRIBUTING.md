@@ -52,7 +52,7 @@ For duplication, scan Go files including Go tests with dupl and measure the unio
 
 ## Security and changes
 
-OSV-Scanner and Trivy block High and Critical findings. govulncheck blocks any reachable vulnerable symbol. Opengrep uses the repository rules and blocks ERROR. Preserve lower levels in the report. Missing, interrupted or failed scans block verification. Never print raw secret values.
+OSV-Scanner and Trivy block High and Critical findings. govulncheck blocks any reachable vulnerable symbol. Opengrep uses the repository rules and blocks ERROR. Preserve lower levels in the report. Missing, interrupted or failed scans block verification. Each entry in `security.json` records the process exit code, SHA-256 digest of the original report and policy result. The final gate rereads all seven files and recomputes the verdict, including source and image checks. OSV exit 1 requires identified vulnerabilities with matching groups. Exit 0 accepts empty results for a module with no dependencies. A digest ties the summary to its file. Use the artifact digest from Actions to check the archive itself. Never print raw secret values.
 
 Keep each executable independent. Shared code cannot import service code. Include a regression for each behavior change and test error paths without external accounts. Frontend, browser checks, worker execution, database migrations, backup and restore checks will accompany the relevant functionality. This preview has no user-facing HTTP endpoint.
 

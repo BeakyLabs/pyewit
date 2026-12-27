@@ -1,5 +1,6 @@
 """Run every required scan and keep the original reports even on policy failure."""
 
+import hashlib
 import json
 import math
 import os
@@ -26,26 +27,53 @@ def high(value):
     return score >= 7
 
 
-def osv(report):
+def label(value):
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("missing identifier")
+    return value
+
+
+def osv(report, status):
     blocked = False
+    found = False
     for result in array(report["results"]):
-        for package in array(result["packages"]):
-            groups = array(package.get("groups", []))
-            for group in groups:
-                blocked |= high(group.get("max_severity", "UNKNOWN"))
+        label(result["source"]["path"])
+        label(result["source"]["type"])
+        packages = array(result["packages"])
+        if not packages:
+            raise ValueError("empty OSV package source")
+        for package in packages:
+            label(package["package"]["name"])
+            label(package["package"]["ecosystem"])
+            # --all-packages can also list packages without vulnerabilities.
+            ids = set()
             for finding in array(package.get("vulnerabilities", [])):
+                key = label(finding["id"])
+                if key in ids:
+                    raise ValueError("duplicate OSV finding")
+                ids.add(key)
                 blocked |= high(
                     finding.get("database_specific", {}).get("severity", "UNKNOWN")
                 )
-                if finding.get("severity") and not groups:
-                    raise ValueError("missing aggregate CVSS score")
+            grouped = set()
+            for group in array(package.get("groups", [])):
+                members = array(group["ids"])
+                if not members or grouped.intersection(members):
+                    raise ValueError("inconsistent OSV group")
+                grouped.update(label(member) for member in members)
+                blocked |= high(group["max_severity"])
+            if ids != grouped:
+                raise ValueError("OSV findings and groups differ")
+            found |= bool(ids)
+    if found != (status == 1):
+        raise ValueError("OSV exit status disagrees with findings")
     return blocked
 
 
 def trivy(report):
     if (
         report["SchemaVersion"] != 2
-        or not report["ArtifactName"]
+        or not label(report["ArtifactName"])
         or not any(item.get("Type") == "gobinary" for item in array(report["Results"]))
     ):
         raise ValueError("incomplete image report")
@@ -70,6 +98,7 @@ def govuln(raw):
         if "progress" in item:
             checked |= "Checking the code" in item["progress"]["message"]
         if "finding" in item:
+            label(item["finding"]["osv"])
             trace = array(item["finding"]["trace"])
             if not trace or not trace[0].get("module"):
                 raise ValueError("missing trace")
@@ -89,20 +118,66 @@ def opengrep(report):
 
 def evaluate(scanner, status, raw):
     # JSON mode with non-failing findings. OSV alone uses 1 for vulnerabilities.
-    if status != 0 and not (scanner == "osv" and status == 1):
+    if type(status) is not int or (
+        status != 0 and not (scanner == "osv" and status == 1)
+    ):
         raise ValueError("scan failed or interrupted")
     if scanner == "govulncheck":
         return govuln(raw)
     report = json.loads(raw)
-    if scanner == "osv" and status and not report["results"]:
-        raise ValueError("missing findings")
-    return {"osv": osv, "trivy": trivy, "opengrep": opengrep}[scanner](report)
+    if scanner == "osv":
+        return osv(report, status)
+    return {"trivy": trivy, "opengrep": opengrep}[scanner](report)
 
 
 def check_targets(report, expected):
     scanned = set(array(report["paths"]["scanned"]))
     if not expected or expected - scanned or report.get("skipped_rules"):
         raise ValueError("incomplete source or rule set")
+
+
+IMAGES = ("forgia", "forgia-gateway", "forgia-runner", "forgia-sandbox-manager")
+REQUIRED = {"osv-module", "govulncheck-source", "opengrep-source"} | {
+    f"trivy-{tag}" for tag in IMAGES
+}
+
+
+def report_path(directory, name):
+    return directory / (name + (".jsonl" if name == "govulncheck-source" else ".json"))
+
+
+def assessment(name, status, raw):
+    scanner, target = name.split("-", 1)
+    blocked = evaluate(scanner, status, raw.decode("utf-8"))
+    if scanner == "opengrep":
+        tracked = (
+            subprocess.check_output(
+                ["git", "ls-files", "-z", "--", "*.go", "*.py"], text=True
+            )
+            .rstrip("\0")
+            .split("\0")
+        )
+        check_targets(json.loads(raw), set(tracked))
+    if scanner == "trivy":
+        image = json.loads(raw)["ArtifactName"].rsplit("/", 1)[-1]
+        if image.split(":", 1)[0] != target:
+            raise ValueError("wrong image")
+    return {
+        "exit_code": status,
+        "sha256": hashlib.sha256(raw).hexdigest(),
+        "result": "blocked" if blocked else "passed",
+    }
+
+
+def verify_security(directory, summary):
+    if not isinstance(summary, dict) or set(summary) != REQUIRED:
+        raise ValueError("incomplete security summary")
+    for name in sorted(REQUIRED):
+        recorded = summary[name]
+        raw = report_path(directory, name).read_bytes()
+        actual = assessment(name, recorded["exit_code"], raw)
+        if recorded != actual or actual["result"] != "passed":
+            raise ValueError(f"{name}: inconsistent or blocked report")
 
 
 def commands():
@@ -138,7 +213,7 @@ def commands():
             "tests",
         ],
     )
-    for tag in ("forgia", "forgia-gateway", "forgia-runner", "forgia-sandbox-manager"):
+    for tag in IMAGES:
         image = (
             os.environ["FORGIA_IMAGE_PREFIX"]
             + "/"
@@ -170,20 +245,17 @@ def main():
     results = {}
     for scanner, target, args in commands():
         name = f"{scanner}-{target}"
-        output = directory / (
-            name + (".jsonl" if scanner == "govulncheck" else ".json")
-        )
-        results[name] = "incomplete"
+        output = report_path(directory, name)
+        results[name] = {"exit_code": None, "result": "incomplete"}
         try:
             with output.open("wb") as stream:
                 task = subprocess.run(args, check=False, stdout=stream, timeout=600)
-            blocked = evaluate(scanner, task.returncode, output.read_text())
-            if scanner == "opengrep":
-                tracked = subprocess.check_output(
-                    ["git", "ls-files", "--", "*.go", "*.py"], text=True
-                ).splitlines()
-                check_targets(json.loads(output.read_text()), set(tracked))
-            results[name] = "blocked" if blocked else "passed"
+            results[name]["exit_code"] = task.returncode
+            raw = output.read_bytes()
+            results[name]["sha256"] = hashlib.sha256(raw).hexdigest()
+            if scanner == "trivy" and json.loads(raw)["ArtifactName"] != args[-1]:
+                raise ValueError("unexpected Trivy target")
+            results[name] = assessment(name, task.returncode, raw)
         except (
             OSError,
             ValueError,
@@ -193,9 +265,12 @@ def main():
             subprocess.TimeoutExpired,
         ) as exc:
             print(name, "incomplete", type(exc).__name__, file=sys.stderr)
-        print(name, results[name], flush=True)
+        print(name, results[name]["result"], flush=True)
     (directory / "security.json").write_text(json.dumps(results, indent=2) + "\n")
-    return int(len(results) != 7 or set(results.values()) != {"passed"})
+    return int(
+        set(results) != REQUIRED
+        or any(r["result"] != "passed" for r in results.values())
+    )
 
 
 if __name__ == "__main__":

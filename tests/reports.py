@@ -2,9 +2,13 @@
 
 import json
 import subprocess
+import sys
 from pathlib import Path
 
 from metrics import validate, within_limit
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts.scan import verify_security
 
 
 def check(directory, sha):
@@ -23,24 +27,7 @@ def check(directory, sha):
     for mode in ("outgoing", "current", "staged"):
         if data("gitleaks-" + mode) != []:
             raise ValueError("unresolved finding")
-    results = data("security")
-    expected = {
-        "osv-module",
-        "govulncheck-source",
-        "opengrep-source",
-        "trivy-forgia",
-        "trivy-forgia-gateway",
-        "trivy-forgia-runner",
-        "trivy-forgia-sandbox-manager",
-    }
-    if set(results) != expected or set(results.values()) != {"passed"}:
-        raise ValueError("security reports")
-    for name in results:
-        report = directory / (
-            name + (".jsonl" if name.startswith("govuln") else ".json")
-        )
-        if not report.stat().st_size:
-            raise ValueError("empty report")
+    verify_security(directory, data("security"))
 
 
 if __name__ == "__main__":
