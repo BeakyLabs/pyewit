@@ -1,0 +1,26 @@
+#!/bin/sh
+set -eu
+mkdir -p reports
+scan() {
+  gitleaks "$@" --config .gitleaks.toml --redact=100 --ignore-gitleaks-allow --no-banner \
+    --report-format json --report-path "reports/gitleaks-$mode.json"
+}
+mode=$1
+case "$mode" in
+  staged) scan git --pre-commit --staged ;;
+  outgoing)
+    base=${2:-origin/develop/0.2.0}
+    tip=${3:-HEAD}
+    git rev-parse --verify "$base^{commit}" >/dev/null
+    git rev-parse --verify "$tip^{commit}" >/dev/null
+    scan git --log-opts="$base..$tip" ;;
+  current)
+    tree=$(mktemp -d)
+    trap 'rm -rf "$tree"' EXIT
+    git checkout-index --all --prefix="$tree/"
+    scan dir "$tree" ;;
+  history)
+    test "$(git rev-parse --is-shallow-repository)" = false
+    scan git --log-opts="--all" ;;
+  *) exit 2 ;;
+esac

@@ -1,0 +1,23 @@
+rules:
+  - id: forgia-go-insecure-tls
+    languages: [go]
+    severity: ERROR
+    message: TLS verification must remain enabled.
+    pattern: 'tls.Config{..., InsecureSkipVerify: true, ...}'
+  - id: forgia-go-env-dump
+    languages: [go]
+    severity: ERROR
+    message: Do not print the process environment.
+    pattern-either:
+      - pattern: fmt.Println(..., os.Environ(), ...)
+      - pattern: log.Print(..., os.Environ(), ...)
+  - id: forgia-go-command-review
+    languages: [go]
+    severity: WARNING
+    message: Review subprocess inputs.
+    pattern: exec.Command(...)
+  - id: forgia-python-shell
+    languages: [python]
+    severity: ERROR
+    message: Pass an argument vector without a shell.
+    pattern: subprocess.$F(..., shell=True, ...)

@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+while read -r local_ref tip remote_ref old; do
+  case "$tip" in *[!0]*) ;; *) continue ;; esac
+  case "$old" in *[!0]*) base=$old ;; *) base=origin/develop/0.2.0 ;; esac
+  test "$tip" = "$(git rev-parse HEAD)" || { echo "Check out the commit being sent first"; exit 1; }
+  scripts/quality.sh intermediate "$base" "$tip"
+done

@@ -1,0 +1,46 @@
+name: Quality
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * 1'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Install pinned tools
+        run: |
+          scripts/tools.sh "$RUNNER_TEMP/quality-bin"
+          echo "$RUNNER_TEMP/quality-bin" >> "$GITHUB_PATH"
+      - name: Scan complete Git history
+        if: github.event_name == 'schedule'
+        run: scripts/secrets.sh history
+      - name: Preflight including negative fixtures
+        if: github.event_name != 'schedule'
+        env:
+          BEFORE: ${{ github.event.before || github.event.pull_request.base.sha }}
+        run: |
+          case "$BEFORE" in
+            *[!0]*) base=$BEFORE ;;
+            *) base=origin/develop/0.2.0 ;;
+          esac
+          scripts/quality.sh preflight "$base"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: quality-${{ github.sha }}
+          path: reports/
+          if-no-files-found: error
+          retention-days: 14
