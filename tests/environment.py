@@ -218,10 +218,13 @@ def verify(root, cold):
     prefix = Path(run("python3", "-I", "scripts/toolchain.py", "path"))
     require(prefix.is_relative_to(home), "unsafe test prefix")
     if not cold:
+        # Keep diagnostic messages separate from the machine-readable path.
         installed = Path(
-            command(
-                source, Path.home(), "python3", "-I", "scripts/toolchain.py", "check"
-            )
+            subprocess.check_output(
+                ["python3", "-I", "scripts/toolchain.py", "check"],
+                cwd=source,
+                text=True,
+            ).strip()
         )
         shutil.copytree(installed, prefix)
     default = repo / ".git/hooks/pre-commit"
