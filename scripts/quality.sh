@@ -35,7 +35,7 @@ quick() {
   stage=vet
   go vet ./...
   stage=lint
-  golangci-lint run --timeout=5m >reports/lint.log 2>&1 || { code=$?; cat reports/lint.log; exit "$code"; }
+  scripts/lint.sh >reports/lint.log 2>&1 || { code=$?; cat reports/lint.log; exit "$code"; }
   cat reports/lint.log
   if grep -Eiq 'warn(ing)?|level=error' reports/lint.log; then exit 1; fi
   stage=ruff

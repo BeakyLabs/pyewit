@@ -1,8 +1,12 @@
 """Independent copies for negative quality probes, never a remote push."""
 
+import fcntl
 import json
+import os
 import shutil
 import tempfile
+import threading
+import time
 from pathlib import Path
 
 from diagnostics import capture
@@ -89,7 +93,7 @@ issues:""",
     )
     command(root, "git", "add", ".")
     command(root, "git", "commit", "-qm", "isolated warning")
-    output = command(root, "golangci-lint", "run", "--timeout=5m")
+    output = command(root, "scripts/lint.sh")
 
     def single_warning(text):
         if (
@@ -150,6 +154,32 @@ def duplicate_tests(root):
     print("test duplication blocked: runner", table["runner"], "aggregate", total)
 
 
+def lock_wait():
+    """Only our child sees this lock. The old five-second acquisition would fail."""
+    with (
+        tempfile.TemporaryDirectory() as work,
+        (Path(work) / "golangci-lint.lock").open("a") as stream,
+    ):
+        fcntl.flock(stream, fcntl.LOCK_EX)
+        release = threading.Timer(6, fcntl.flock, (stream, fcntl.LOCK_UN))
+        start = time.monotonic()
+        release.start()
+        try:
+            output = capture(
+                Path.cwd(),
+                ["scripts/lint.sh"],
+                case="lint-wait",
+                env=dict(os.environ, TMPDIR=work),
+            )
+            elapsed = time.monotonic() - start
+        finally:
+            release.cancel()
+            release.join()
+        if elapsed < 5.9 or "0 issues." not in output or "level=warning" in output:
+            raise RuntimeError("expected serialized clean lint")
+        print(f"private lock released after 6s, lint completed in {elapsed:.2f}s")
+
+
 def defects(root):
     for path in ["cmd", "internal"]:
         shutil.copytree(path, root / path)
@@ -157,7 +187,7 @@ def defects(root):
         shutil.copy(name, root)
     file = root / "internal/shared/invalid.go"
     file.write_text("package shared\n\nfunc unusedProbe() {}\n")
-    result = command(root, "golangci-lint", "run", "./...", fail=True)
+    result = command(root, Path("scripts/lint.sh").resolve(), "./...", fail=True)
     if "unusedProbe" not in result:
         raise RuntimeError("unused declaration not detected")
     file.write_text("package shared\n\nfunc Invalid() int { return true }\n")
@@ -185,6 +215,7 @@ def defects(root):
 
 
 if __name__ == "__main__":
+    lock_wait()
     with tempfile.TemporaryDirectory() as temp:
         secrets(Path(temp) / "secrets")
         lint_and_modules(Path(temp) / "quality")

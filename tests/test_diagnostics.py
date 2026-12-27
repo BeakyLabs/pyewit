@@ -22,7 +22,7 @@ class Diagnostics(unittest.TestCase):
                 root = Path(tree)
                 script = root / "quality.sh"
                 script.write_text(
-                    '#!/bin/sh\necho "$1 $HOME"\necho "forgia-stage=lint" >&2\n'
+                    '#!/bin/sh\necho "$1 $HOME"\necho "no leaks found"\necho "forgia-stage=lint" >&2\n'
                     'echo "parallel golangci-lint is running" >&2\n'
                     + "echo "
                     + marker
@@ -54,7 +54,9 @@ class Diagnostics(unittest.TestCase):
                     self.assertEqual(record["exit_code"], 9)
                     self.assertEqual(record["tool"], "quality.sh")
                     self.assertEqual(record["stage"], "lint")
-                    self.assertIn("parallel golangci-lint", record["excerpt"])
+                    self.assertEqual(
+                        "parallel golangci-lint is running", record["excerpt"]
+                    )
                     self.assertLessEqual(len(record["excerpt"]), 200)
                     self.assertGreaterEqual(record["elapsed_ms"], 0)
                     self.assertTrue(record["run"] and record["sha"])

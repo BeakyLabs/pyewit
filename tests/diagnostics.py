@@ -67,6 +67,7 @@ TOOLS = {
     "python3",
     "go",
     "golangci-lint",
+    "lint.sh",
     "pre-push",
     "pre-commit",
     "quality.sh",
@@ -98,7 +99,12 @@ def revision(root):
 def failure(root, case, tool, output, started, code):
     stages = re.findall(r"^forgia-stage=([a-z-]+)$", output, re.MULTILINE)
     stage = next((s for s in reversed(stages) if s in STAGES), "command")
-    hints = [s for s in HINTS if s.lower() in output.lower()]
+    normalized = output.lower().replace("no leaks found", "")
+    hints = [s for s in HINTS if s.lower() in normalized]
+    if code == 124:
+        hints.insert(0, "time limit reached")
+    if tool == "lint.sh":
+        stage = "lint"
     evidence = {
         "test": case,
         "run": RUN_ID,
