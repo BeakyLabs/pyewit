@@ -22,11 +22,11 @@ def git(root, *args):
     return command(root, "git", *args).strip()
 
 
-def scan(root, mode, expected, *args, stdin=None, probe=None):
+def scan(root, mode, expected, *args, stdin=None, probe=None, case="history"):
     """Require the actual scanner exit and an exact, freshly generated report."""
     report = root / "reports" / f"gitleaks-{mode}.json"
     report.unlink(missing_ok=True)
-    log = command(root, *args, stdin=stdin, fail=bool(expected))
+    log = command(root, *args, stdin=stdin, fail=bool(expected), case=case)
     raw = report.read_text()
     if probe and probe in raw + log:
         raise RuntimeError(f"{mode}: unredacted probe")

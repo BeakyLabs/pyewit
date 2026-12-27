@@ -5,9 +5,10 @@ import hashlib
 import json
 import os
 import shutil
-import subprocess
 import tempfile
 from pathlib import Path
+
+from diagnostics import capture
 
 
 def require(ok, message):
@@ -16,23 +17,14 @@ def require(ok, message):
 
 
 def command(cwd, home, *args, failure=None, path="/usr/bin:/bin"):
-    result = subprocess.run(
+    return capture(
+        cwd,
         args,
-        cwd=cwd,
+        case="environment",
         env={"HOME": str(home), "PATH": path},
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        check=False,
-    )
-    if failure is None:
-        require(result.returncode == 0, f"{args[:2]} failed\n{result.stdout[-1400:]}")
-    else:
-        require(
-            result.returncode != 0 and failure in result.stdout,
-            f"expected rejection: {failure}, exit {result.returncode}",
-        )
-    return result.stdout.strip()
+        fail=failure is not None,
+        expected=failure,
+    ).strip()
 
 
 def executable(path, text):
@@ -220,10 +212,11 @@ def verify(root, cold):
     if not cold:
         # Keep diagnostic messages separate from the machine-readable path.
         installed = Path(
-            subprocess.check_output(
+            capture(
+                source,
                 ["python3", "-I", "scripts/toolchain.py", "check"],
-                cwd=source,
-                text=True,
+                case="environment",
+                stdout_only=True,
             ).strip()
         )
         shutil.copytree(installed, prefix)

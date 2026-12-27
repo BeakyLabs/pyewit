@@ -2,22 +2,17 @@
 
 import json
 import shutil
-import subprocess
 import tempfile
 from pathlib import Path
 
+from diagnostics import capture
 from metrics import within_limit
 
 from reports import check
 
 
-def command(root, *args, stdin=None, fail=False):
-    result = subprocess.run(
-        args, cwd=root, input=stdin, capture_output=True, text=True, check=False
-    )
-    if bool(result.returncode) != fail:
-        raise RuntimeError(f"unexpected status {result.returncode} for {args[0]}")
-    return result.stdout + result.stderr
+def command(root, *args, stdin=None, fail=False, case="negative"):
+    return capture(root, args, case=case, stdin=stdin, fail=fail)
 
 
 def secrets(root):

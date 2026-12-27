@@ -3,11 +3,14 @@
 import argparse
 import shutil
 import tempfile
+from functools import partial
 from pathlib import Path
 
-from history import git, scan
+from history import git
+from history import scan as history_scan
 from negative import command
 
+scan = partial(history_scan, case="merge-range")
 RULE = "forgia-test-sentinel"
 
 
@@ -116,7 +119,15 @@ def clean_preflight(root):
         ".githooks/pre-push",
         stdin=f"refs/heads/probe {tip} refs/heads/probe {base}\n",
     )
-    scan(root, "outgoing", {}, "scripts/quality.sh", "preflight", base)
+    scan(
+        root,
+        "outgoing",
+        {},
+        "scripts/quality.sh",
+        "preflight",
+        base,
+        case="clean-merge-preflight",
+    )
     if (root / "reports/commit.txt").read_text().strip() != tip:
         raise RuntimeError("wrong clean merge tip")
     print("clean merge accepted by pre-push and full preflight", flush=True)

@@ -1,35 +1,65 @@
 #!/bin/sh
 set -eu
+mode=$1
+case "$mode" in quick|intermediate|preflight) ;; *) exit 2 ;; esac
+mkdir -p reports
+stage=setup
+finish() {
+  code=$?
+  trap - EXIT
+  if [ "$code" -ne 0 ]; then
+    printf 'forgia-stage=%s\n' "$stage" >&2
+  fi
+  stamp="reports/quality-$mode"
+  printf '%s %s %s\n' "$(git rev-parse --verify HEAD 2>/dev/null || echo unknown)" "$stage" "$code" >"$stamp.$$.tmp"
+  mv "$stamp.$$.tmp" "$stamp.txt"
+  exit "$code"
+}
+trap finish EXIT
 . ./scripts/env.sh
 case "$1" in
   preflight) forgia_env check ;;
   *) forgia_env quick ;;
 esac
-mkdir -p reports
 export PYTHONDONTWRITEBYTECODE=1
 quick() {
+  stage=secrets
   scripts/secrets.sh staged
+  stage=whitespace
   git diff --cached --check
+  stage=format
   unformatted=$(gofmt -l cmd internal scripts)
   test -z "$unformatted" || { echo "Run gofmt"; exit 1; }
+  stage=modules
   go mod tidy -diff
+  stage=vet
   go vet ./...
-  golangci-lint run --timeout=5m >reports/lint.log 2>&1 || { cat reports/lint.log; exit 1; }
+  stage=lint
+  golangci-lint run --timeout=5m >reports/lint.log 2>&1 || { code=$?; cat reports/lint.log; exit "$code"; }
   cat reports/lint.log
   if grep -Eiq 'warn(ing)?|level=error' reports/lint.log; then exit 1; fi
+  stage=ruff
   ruff check --no-cache scripts tests
   ruff format --check --no-cache scripts tests
+  stage=actionlint
   actionlint .github/workflows/*.yml
+  stage=duplication
   python3 tests/metrics.py --quick
 }
 
 intermediate() {
+  stage=outgoing
   scripts/secrets.sh outgoing "${1:-origin/develop/0.2.0}" "${2:-HEAD}"
   quick
+  stage=go-test
   go test -count=1 ./...
+  stage=architecture
   python3 tests/architecture.py
+  stage=policy
   python3 -m unittest discover -s tests -p 'test_*.py'
+  stage=build
   scripts/build.sh
+  stage=process
   python3 tests/process.py
 }
 
@@ -42,21 +72,29 @@ case "${1:-}" in
       mv reports "$archive/"
       mkdir reports
     fi
+    stage=snapshot
     scripts/secrets.sh current
     git diff --quiet && git diff --cached --quiet || { echo "Use a clean checkout"; exit 1; }
     test -z "$(git ls-files --others --exclude-standard)" || { echo "Untracked files"; exit 1; }
     git rev-parse HEAD > reports/commit.txt
     shift
     intermediate "$@"
+    stage=coverage
     python3 tests/metrics.py
+    stage=negative
     python3 tests/negative.py
+    stage=merge
     python3 tests/merge_scan.py
     export FORGIA_IMAGE_PREFIX="localhost/forgia-test-$(python3 -c 'import secrets; print(secrets.token_hex(8))')"
     export FORGIA_VERSION=0.3.0
+    stage=images
     scripts/images.sh
+    stage=compose
     python3 tests/compose.py
+    stage=scanners
     python3 scripts/scan.py
+    stage=reports
     python3 tests/reports.py
     ;;
-  *) echo "usage: scripts/quality.sh quick|intermediate|preflight [base]"; exit 2 ;;
 esac
+stage=complete
