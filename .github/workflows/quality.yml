@@ -3,6 +3,11 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      cold_amd64:
+        description: Test a fresh installation on Linux x64
+        type: boolean
+        default: false
   schedule:
     - cron: '17 3 * * 1'
 permissions:
@@ -41,3 +46,46 @@ jobs:
           path: reports/
           if-no-files-found: error
           retention-days: 14
+
+  select-cold:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      run: ${{ steps.select.outputs.run }}
+      reason: ${{ steps.select.outputs.reason }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: select
+        env:
+          COLD_REQUEST: ${{ inputs.cold_amd64 }}
+        run: python3 -B scripts/cold.py
+
+  cold-setup-amd64:
+    needs: select-cold
+    if: needs.select-cold.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      COLD_REASON: ${{ needs.select-cold.outputs.reason }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Test a clean user installation
+        run: |
+          test "$(uname -sm)" = "Linux x86_64"
+          test "$(id -u)" -ne 0
+          python3 -B tests/environment.py --cold
+      - name: Record installation result
+        if: always()
+        env:
+          RESULT: ${{ job.status }}
+        run: |
+          printf 'event=%s reason=%s sha=%s arch=%s uid=%s cold=True result=%s\n' \
+            "$GITHUB_EVENT_NAME" "$COLD_REASON" "$GITHUB_SHA" "$(uname -m)" "$(id -u)" "$RESULT" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
