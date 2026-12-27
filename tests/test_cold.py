@@ -103,6 +103,11 @@ class ColdJob(unittest.TestCase):
         self.assertNotIn("needs:", ordinary)
         self.assertIn("default: false", ordinary)
         self.assertIn("if: github.event_name != 'schedule'", extra)
-        self.assertIn("if: needs.select-cold.outputs.run == 'true'", extra)
+        self.assertIn("!cancelled() && github.event_name != 'schedule'", extra)
+        self.assertIn(
+            "needs.select-cold.result != 'success' || needs.select-cold.outputs.run != 'false'",
+            extra,
+        )
+        self.assertIn("selector-unavailable", extra)
         self.assertIn("python3 -B tests/environment.py --cold", extra)
         self.assertNotIn("continue-on-error", extra)

@@ -2,7 +2,7 @@
 
 ## Development setup
 
-Use a trusted, full clone on Linux amd64 or arm64, a writable user home outside the checkout, Git with worktree configuration and support for this repository's object format, Python 3.11+, curl, CA certificates, GNU tar, gzip and standard Linux utilities. Use your own account. No administrator access, shell profile edits or IDE settings are needed. The tools below are for contributions. See the [README](README.md) for running the product.
+Use a trusted, full clone on Linux amd64 or arm64, a writable user home outside the checkout, Git with worktree configuration and support for this repository's object format, Python 3.11+, curl, CA certificates, GNU tar, gzip, GNU timeout and standard Linux utilities. Use your own account. No administrator access, shell profile edits or IDE settings are needed. The tools below are for contributions. See the [README](README.md) for running the product.
 
 Run this once from the root of each development worktree.
 
@@ -16,7 +16,19 @@ Use ordinary `git commit` and `git push`. For a branch with no upstream, use **P
 
 ### VS Code and Remote SSH
 
-Open the correct worktree and select its branch in Source Control. Run setup with the account that runs Git, on the remote Linux host for Remote SSH. Restarting a terminal or exporting variables is unnecessary. To verify either client, use a throwaway clone with a local bare remote and the previous development branch available. In Source Control, commit a harmless edit, publish the branch, then commit a second edit and choose **Push**. Inspect **Git: Show Git Output**, the reports and the remote tip. A deliberately broken Go change must block the operation. Correct it before retrying. Repeat on the SSH host to test its own environment.
+Open the correct worktree and select its branch in Source Control. Run setup with the account that runs Git, on the Linux host for Remote SSH. Restarting a terminal or exporting variables is unnecessary.
+
+To test a real client, use a regular Linux account and a trusted complete clone at the commit under review. Run `python3 -B tests/editor.py local` from that clone on the Linux desktop. For Remote SSH connect to a Linux host in VS Code and run `python3 -B tests/editor.py ssh` there. Each command creates a dedicated workspace and its only destination, a local bare repository. It installs or reuses the verified tools, runs doctor, checks the destination and stages a harmless edit. The repository has no GitHub remote. Use the printed workspace only for the test. Avoid concurrent Git operations and keep the editor's automatic push disabled for the session.
+
+Open the printed folder in the selected client. In its integrated terminal run `python3 -B tests/editor.py watch`. Leave it running. Wait for each prompt before using Source Control.
+
+1. Enter a message and **Commit** the staged edit.
+2. Select **Publish Branch** to `origin`. Cancel if prompted to publish to a hosting service.
+3. Enter another message and **Commit** the second staged edit.
+4. Choose **Push**. Leave the temporary Go file unstaged. Expect a type error. The observer checks the unchanged remote tip and removes just its own probe.
+5. On the next prompt choose **Push** again. Wait for confirmation and close the temporary window.
+
+The observer verifies both published tips and hook status, saves a small result JSON next to the temporary directory and removes the disposable checkout and bare repository on success. Extra changes can block cleanup. The shared tool installation remains available. Record the VS Code version, session type, test SHA and outcome. Check **Git: Show Git Output** for errors. The result file alone cannot prove which UI was used. `python3 -B tests/editor.py simulate` tests the observer with command-line Git using a separate throwaway session.
 
 ### Tool lifecycle
 
@@ -77,3 +89,9 @@ From a complete clone, run `python3 tests/history.py` after committing. It compa
 Quality runs its ordinary preflight on pushes, pull requests and manual runs. The weekly event keeps its separate history scan. The extra `cold-setup-amd64` job uses a new Linux x64 runner with read-only permissions. On a manual run, check `cold_amd64` to request it. Leaving the box unchecked skips just this extra test. On push or pull request the [selector](scripts/cold.py) defines the path list in one place. It covers the installation, hooks and their dependencies, including the code they compile and exercise, test harness, configuration and workflow. Documentation-only changes can skip the extra installation.
 
 The selector checks every commit since the previous push tip or the pull request merge base, including deletions, both sides of renames and reverted changes. Missing bases, rewritten push history or uncertain ranges trigger the test. The selection log records the reason without file names. The job summary records the event, commit, architecture, user ID, requested mode and outcome. Require a successful job and `cold=True` in the test log. The fresh test creates an empty home, rejects a corrupt download, installs from the lock, checks reuse and exercises Git only against a local bare remote. A failed installation fails Quality.
+
+## Concurrent checks and failure evidence
+
+Run concurrent preflights in distinct complete checkouts with independent homes, caches and Docker projects. Do not share a checkout's reports or binaries. The linter retains its native lock. The wrapper waits serially, keeps the five-minute lint timeout and caps the entire invocation at 330 seconds with a five-second termination grace period. No automatic retries. The negative suite holds a private lock for six seconds to verify that lint waits and still runs.
+
+An unexpected subprocess result in a probe is reported as a bounded JSON record on failure and saved under `reports/failure-<run>.jsonl` in the invoking checkout when writable. It includes a test ID, execution ID, stage, tool, commit if available, elapsed milliseconds, exit status and recognized diagnostic fragments only. Unknown output stays private. A missing process has a null status. The latest status per quality level is written to `reports/quality-<level>.txt`. These observations supplement the required scanner reports. They never turn a failed check into a pass.

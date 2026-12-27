@@ -66,11 +66,13 @@ jobs:
 
   cold-setup-amd64:
     needs: select-cold
-    if: needs.select-cold.outputs.run == 'true'
+    if: >-
+      !cancelled() && github.event_name != 'schedule' &&
+      (needs.select-cold.result != 'success' || needs.select-cold.outputs.run != 'false')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      COLD_REASON: ${{ needs.select-cold.outputs.reason }}
+      COLD_REASON: ${{ needs.select-cold.outputs.reason || 'selector-unavailable' }}
     steps:
       - uses: actions/checkout@v6
         with:

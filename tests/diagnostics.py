@@ -103,8 +103,8 @@ def failure(root, case, tool, output, started, code):
     hints = [s for s in HINTS if s.lower() in normalized]
     if code == 124:
         hints.insert(0, "time limit reached")
-    if tool == "lint.sh":
-        stage = "lint"
+    if stage == "command" and tool in TOOLS:
+        stage = tool.removesuffix(".sh")
     evidence = {
         "test": case,
         "run": RUN_ID,
