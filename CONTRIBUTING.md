@@ -19,7 +19,7 @@ The installer verifies SHA-256 digests from `scripts/tools.lock` for the install
 - Before commit, `quick` checks staged contents with Gitleaks and runs whitespace, gofmt, module tidiness, vet, golangci-lint including dupl and unused code, Ruff, workflow lint and duplication gates. Keep source and index consistent.
 - Before a push, the hook checks the outgoing range and requires the checked-out tip. `intermediate` adds Go tests, isolated import graph violations, policy tests, builds and process checks. For a first push it compares with the previous development branch.
 - `preflight` requires a clean checkout. It scans the tracked snapshot, runs intermediate checks, instruments isolated builds, tries deliberate defects and synthetic secret markers, builds local images and exercises all six packages. It creates temporary projects with dedicated volumes and removes only those projects and volumes. Local test images remain tagged for inspection.
-- `scripts/secrets.sh history` scans all reachable history including removed files. Run it on a full clone. The scheduled job runs separately on the default branch once the workflow is available there. Resolve every finding before approval. Never commit real secrets, ignore rules or baseline exceptions.
+- `scripts/secrets.sh history` scans all reachable history including removed files. Run it on a full clone. The scheduled job runs separately on the default branch once the workflow is available there. Resolve every finding before approval. Never commit real secrets. Additional exceptions require explicit maintainer approval and individual review.
 - The [workflow](.github/workflows/quality.yml) uses the same scripts. Review only reports associated with the exact commit. The ignored `reports/` directory includes the commit ID, coverage, duplicate counts, redacted secret scans and full security reports. Protect reports against unauthorized access. Review report contents before sharing. Previous runs are retained locally under `.quality-*/`.
 
 ## Measurement
@@ -33,3 +33,17 @@ For duplication, scan Go files including Go tests with dupl and measure the unio
 OSV-Scanner and Trivy block High and Critical findings. govulncheck blocks any reachable vulnerable symbol. Opengrep uses the repository rules and blocks ERROR. Preserve lower levels in the report. Missing, interrupted or failed scans block verification. Never print raw secret values.
 
 Keep each executable independent. Shared code cannot import service code. Include a regression for each behavior change and test error paths without external accounts. Frontend, browser checks, worker execution, database migrations, backup and restore checks will accompany the relevant functionality. This preview has no user-facing HTTP endpoint.
+
+## Historical secret scan
+
+The five entries in [the fingerprint file](.gitleaksignore) apply to individual historical occurrences. Each identity includes the full commit hash, path, rule and starting line. The original commits remain intact. There are no path or rule exclusions.
+
+| Commit | Test location | Reason |
+|---|---|---|
+| bc6b39066be0 | tests/unit/diagnostics.test.mjs 515–517 | Two simulated PEM blocks test redaction |
+| d8f155e9fa49 | tests/unit/diagnostics.test.mjs 497 | Simulated Atlassian token tests redaction |
+| d8f155e9fa49 | tests/unit/keyring.test.ts 87 | Constant HKDF salt in the key rotation fixture |
+| d8f155e9fa49 | tests/integration/api/hardening.ts 45 | Same salt in the legacy data fixture |
+| 3a3d5ff0b8eb | tests/unit/diagnostics.test.mjs 290 | Simulated API key tests redaction |
+
+From a complete clone, run `python3 tests/history.py` after committing. It compares all reachable commits with and without the five entries in a temporary local clone. It also removes one entry at a time and exercises both hooks and the preflight with fresh synthetic inputs, including the same path, rule and line in a different commit. It never pushes. The ordinary preflight and the separate periodic history scan keep their own scopes.
