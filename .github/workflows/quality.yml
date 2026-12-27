@@ -16,14 +16,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: go.mod
-          cache: false
-      - name: Install pinned tools
-        run: |
-          scripts/tools.sh "$RUNNER_TEMP/quality-bin"
-          echo "$RUNNER_TEMP/quality-bin" >> "$GITHUB_PATH"
+      - name: Install verified development tools
+        run: scripts/tools.sh
       - name: Scan complete Git history
         if: github.event_name == 'schedule'
         run: scripts/secrets.sh history
@@ -37,6 +31,9 @@ jobs:
             *) base=origin/develop/0.2.0 ;;
           esac
           scripts/quality.sh preflight "$base"
+      - name: Test development setup and local Git hooks
+        if: github.event_name != 'schedule'
+        run: python3 -B tests/environment.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:

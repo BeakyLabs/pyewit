@@ -20,7 +20,7 @@ def command(root, *args, stdin=None, fail=False):
 
 def secrets(root):
     root.mkdir()
-    for name in (".gitleaks.toml", "scripts", ".githooks"):
+    for name in (".gitleaks.toml", "go.mod", "scripts", ".githooks"):
         if Path(name).is_dir():
             shutil.copytree(name, root / name)
         else:

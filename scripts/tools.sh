@@ -1,27 +1,6 @@
 #!/bin/sh
-# Install into an explicit tools directory. No root privileges required.
+# Explicit installer shared by development setup and CI.
 set -eu
-dest=${1:?pass an absolute installation directory}
-case "$dest" in /*) ;; *) echo "Use an absolute directory"; exit 1 ;; esac
-mkdir -p "$dest"
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
-arch=$(go env GOARCH)
-test "$(go env GOOS)" = linux
-test "$(go env GOVERSION)" = go1.27.5
-while read -r platform name project tag asset digest; do
-  test "$arch" = "$platform" || continue
-  curl -fsSL --retry 3 "https://github.com/$project/releases/download/$tag/$asset" -o "$work/$asset"
-  echo "$digest  $work/$asset" | sha256sum -c -
-  case "$asset" in
-    *.tar.gz)
-      mkdir "$work/$name.d"
-      tar -xzf "$work/$asset" -C "$work/$name.d"
-      install -m 755 "$(find "$work/$name.d" -name "$name" -type f)" "$dest/$name" ;;
-    *) install -m 755 "$work/$asset" "$dest/$name" ;;
-  esac
-done < scripts/tools.lock
-GOBIN="$dest" go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
-for tool in golangci-lint gitleaks opengrep osv-scanner trivy govulncheck ruff actionlint; do
-  test -x "$dest/$tool"
-done
+[ "$#" -eq 0 ] || { echo "Use scripts/setup.sh for the user-local toolchain." >&2; exit 2; }
+command -v python3 >/dev/null || { echo "Install Python 3.11+ and retry scripts/setup.sh" >&2; exit 1; }
+exec python3 -I scripts/toolchain.py install

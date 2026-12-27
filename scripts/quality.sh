@@ -1,5 +1,10 @@
 #!/bin/sh
 set -eu
+. ./scripts/env.sh
+case "$1" in
+  preflight) forgia_env check ;;
+  *) forgia_env quick ;;
+esac
 mkdir -p reports
 export PYTHONDONTWRITEBYTECODE=1
 quick() {
