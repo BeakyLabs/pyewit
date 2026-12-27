@@ -1,5 +1,7 @@
 # ForgIA 0.3.0 • Development preview
 
+> **In development.** This preview is for testing only. For the previous implementation, see [ForgIA 0.2.0 on `develop/0.2.0`](https://github.com/FucinaLabs/forgIA/tree/develop/0.2.0).
+
 ForgIA currently provides four foreground processes and six Docker Compose packages for testing installation and shutdown on Linux. Each process validates its settings, reports startup and waits for SIGTERM or SIGINT. There is no HTTP listener, application database access, web UI, worker execution or node registration yet.
 
 ## Run a local node

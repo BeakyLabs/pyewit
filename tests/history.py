@@ -112,6 +112,57 @@ def probe_commit(root, path, number, rule, value, line):
     return finding
 
 
+def check_ref_coverage(root, existing):
+    """Add two independent trees outside HEAD, reachable only by the indicated ref."""
+    expected = existing.copy()
+    for ref, name in [
+        ("refs/remotes/origin/other-test-branch", "branch-probe.txt"),
+        ("refs/tags/other-test-tag", "tag-probe.txt"),
+    ]:
+        marker = "FORGIA_TEST_MARKER_" + secrets.token_hex(12).upper()
+        blob = command(
+            root, "git", "hash-object", "-w", "--stdin", stdin=marker + "\n"
+        ).strip()
+        tree = command(
+            root, "git", "mktree", stdin=f"100644 blob {blob}\t{name}\n"
+        ).strip()
+        commit = git(root, "commit-tree", tree, "-m", "temporary ref probe")
+        git(root, "update-ref", ref, commit, "")
+        if (
+            git(root, "for-each-ref", "--contains", commit, "--format=%(refname)")
+            != ref
+        ):
+            raise RuntimeError("probe must be reachable only from its own ref")
+        expected[f"{commit}:{name}:forgia-test-sentinel:1"] = 1
+
+    history(root, expected)
+    evidence = (root / "reports/gitleaks-history-scope.txt").read_text().splitlines()
+    for ref in git(
+        root, "for-each-ref", "--format=%(objectname) %(refname)"
+    ).splitlines():
+        if ref not in evidence:
+            raise RuntimeError("history report omitted a reference")
+    if "reachable=" + git(root, "rev-list", "--all", "--count") not in evidence:
+        raise RuntimeError("incorrect reachable commit count")
+    print("history detects independent branch-only and tag-only probes")
+
+    shallow = root.parent / "shallow"
+    command(
+        root,
+        "git",
+        "clone",
+        "--quiet",
+        "--no-local",
+        "--depth=1",
+        str(root),
+        str(shallow),
+    )
+    message = command(shallow, "scripts/secrets.sh", "history", fail=True)
+    if "shallow" not in message or (shallow / "reports/gitleaks-history.json").exists():
+        raise RuntimeError("expected rejection before scanning the shallow clone")
+    print("shallow checkout rejected before scanning")
+
+
 def verify(root):
     source = Path.cwd()
     if git(source, "rev-parse", "--is-shallow-repository") != "false":
@@ -135,6 +186,7 @@ def verify(root):
     second = probe_commit(root, DIAGNOSTICS, 290, GENERIC, value, f'api_key="{value}"')
     history(root, first | second)
     print("both new findings still block full history")
+    check_ref_coverage(root, first | second)
 
 
 if __name__ == "__main__":

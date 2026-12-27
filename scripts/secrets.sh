@@ -20,7 +20,16 @@ case "$mode" in
     git checkout-index --all --prefix="$tree/"
     scan dir "$tree" ;;
   history)
-    test "$(git rev-parse --is-shallow-repository)" = false
+    if [ "$(git rev-parse --is-shallow-repository)" != false ]; then
+      echo "Full history required. Refusing a shallow checkout." >&2
+      exit 1
+    fi
+    head=$(git rev-parse --verify HEAD)
+    count=$(git rev-list --all --count)
+    {
+      printf 'head=%s\nreachable=%s\nshallow=false\n' "$head" "$count"
+      git for-each-ref --format='%(objectname) %(refname)'
+    } >reports/gitleaks-history-scope.txt
     scan git --log-opts="--all" ;;
   *) exit 2 ;;
 esac
