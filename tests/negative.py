@@ -72,6 +72,18 @@ def defects(root):
     file.write_text("package shared\n\nfunc Invalid() int { return true }\n")
     if "cannot use" not in command(root, "go", "vet", "./...", fail=True):
         raise RuntimeError("invalid type not detected")
+    file.write_text(
+        "package shared\n\nfunc Missing(x bool) bool { if x { return true }; return false }\n"
+    )
+    shutil.copytree("tests", root / "tests")
+    shutil.copytree("scripts", root / "scripts")
+    result = command(root, "python3", "tests/metrics.py", fail=True)
+    if "incomplete" not in result:
+        raise RuntimeError("expected an uncovered code failure")
+    metrics = json.loads((root / "reports/coverage.json").read_text())
+    hits, total = metrics["shared"]["branches"]
+    if hits >= total:
+        raise RuntimeError("uncovered branch not detected")
     try:
         check(root, "missing")
     except FileNotFoundError:

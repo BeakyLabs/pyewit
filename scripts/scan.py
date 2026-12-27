@@ -46,7 +46,7 @@ def trivy(report):
     if (
         report["SchemaVersion"] != 2
         or not report["ArtifactName"]
-        or not report["Results"]
+        or not any(item.get("Type") == "gobinary" for item in array(report["Results"]))
     ):
         raise ValueError("incomplete image report")
     return any(
@@ -97,6 +97,12 @@ def evaluate(scanner, status, raw):
     if scanner == "osv" and status and not report["results"]:
         raise ValueError("missing findings")
     return {"osv": osv, "trivy": trivy, "opengrep": opengrep}[scanner](report)
+
+
+def check_targets(report, expected):
+    scanned = set(array(report["paths"]["scanned"]))
+    if not expected or expected - scanned or report.get("skipped_rules"):
+        raise ValueError("incomplete source or rule set")
 
 
 def commands():
@@ -172,6 +178,11 @@ def main():
             with output.open("wb") as stream:
                 task = subprocess.run(args, check=False, stdout=stream, timeout=600)
             blocked = evaluate(scanner, task.returncode, output.read_text())
+            if scanner == "opengrep":
+                tracked = subprocess.check_output(
+                    ["git", "ls-files", "--", "*.go", "*.py"], text=True
+                ).splitlines()
+                check_targets(json.loads(output.read_text()), set(tracked))
             results[name] = "blocked" if blocked else "passed"
         except (
             OSError,

@@ -3,7 +3,7 @@ import unittest
 
 from metrics import METRICS, validate, within_limit
 
-from scripts.scan import evaluate
+from scripts.scan import check_targets, evaluate
 
 
 class Quality(unittest.TestCase):
@@ -24,7 +24,9 @@ class Quality(unittest.TestCase):
             trivy = {
                 "SchemaVersion": 2,
                 "ArtifactName": "demo",
-                "Results": [{"Vulnerabilities": [{"Severity": label}]}],
+                "Results": [
+                    {"Type": "gobinary", "Vulnerabilities": [{"Severity": label}]}
+                ],
             }
             self.assertEqual(evaluate("osv", 1, json.dumps(osv)), blocked)
             self.assertEqual(evaluate("trivy", 0, json.dumps(trivy)), blocked)
@@ -62,6 +64,12 @@ class Quality(unittest.TestCase):
         report["errors"] = [{"message": "incomplete"}]
         with self.assertRaises(ValueError):
             evaluate("opengrep", 0, json.dumps(report))
+
+    def test_missing_target(self):
+        report = {"paths": {"scanned": ["role.go"]}}
+        check_targets(report, {"role.go"})
+        with self.assertRaises(ValueError):
+            check_targets(report, {"role.go", "role_test.go"})
 
     def test_fail_closed(self):
         for scanner in ["osv", "trivy", "govulncheck", "opengrep"]:

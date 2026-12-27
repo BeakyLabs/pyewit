@@ -24,7 +24,16 @@ def check(directory, sha):
         if data("gitleaks-" + mode) != []:
             raise ValueError("unresolved finding")
     results = data("security")
-    if len(results) != 7 or set(results.values()) != {"passed"}:
+    expected = {
+        "osv-module",
+        "govulncheck-source",
+        "opengrep-source",
+        "trivy-forgia",
+        "trivy-forgia-gateway",
+        "trivy-forgia-runner",
+        "trivy-forgia-sandbox-manager",
+    }
+    if set(results) != expected or set(results.values()) != {"passed"}:
         raise ValueError("security reports")
     for name in results:
         report = directory / (
