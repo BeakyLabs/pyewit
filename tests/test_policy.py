@@ -5,8 +5,9 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from metrics import METRICS, expected_counts, sources, validate, within_limit
+from metrics import METRICS, expected_counts, run, sources, validate, within_limit
 
 from scripts.scan import (
     REQUIRED,
@@ -83,6 +84,19 @@ def security_fixture(directory):
 
 
 class Quality(unittest.TestCase):
+    def test_verified_go_outside_hook(self):
+        with (
+            patch("metrics.shutil.which", return_value=None),
+            tempfile.TemporaryDirectory() as work,
+        ):
+            actual = run("go", "env", "GOVERSION", cwd=work).strip()
+        expected = next(
+            line.split()[1]
+            for line in Path("go.mod").read_text().splitlines()
+            if line.startswith("go ")
+        )
+        self.assertEqual(actual, "go" + expected)
+
     def test_exact_counts(self):
         self.assertTrue(within_limit(1, 200))
         self.assertFalse(within_limit(1, 199))

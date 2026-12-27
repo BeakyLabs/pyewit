@@ -16,6 +16,17 @@ METRICS = ("lines", "functions", "branches", "statements")
 
 
 def run(*args, **opts):
+    # Direct report inspection can start outside the environment of quality.sh.
+    # Load the same offline tools before entering an instrumented source copy.
+    if args[0] == "go" and not shutil.which("go"):
+        args = (
+            "/bin/sh",
+            "-ec",
+            '. ./scripts/env.sh; forgia_env quick; cd "$1"; shift; exec "$@"',
+            "metrics",
+            opts.pop("cwd", "."),
+            *args,
+        )
     return subprocess.check_output(args, text=True, **opts)
 
 
