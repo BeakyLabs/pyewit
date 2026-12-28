@@ -147,6 +147,17 @@ def database(external):
                 settings[f"FORGIA_{role.upper()}_PASSWORD"] = secret
             (net,) = inspect(db)["NetworkSettings"]["Networks"].values()
             settings["FORGIA_DB_ADDRESS"] = net["IPAddress"] + ":5432"
+            sql(db, "ALTER SYSTEM SET max_prepared_transactions=8")
+            docker("restart", db)
+            for _ in range(90):
+                try:
+                    if sql(db, "SHOW max_prepared_transactions") == "8":
+                        break
+                except subprocess.CalledProcessError:
+                    pass
+                time.sleep(0.1)
+            else:
+                raise RuntimeError("2PC fixture unavailable")
             yield db, settings
         finally:
             if external:
@@ -178,6 +189,14 @@ def integration_suite(binary, env, work, run):
         cwd=work if instrumented else Path.cwd(),
     )
     with database(instrumented) as (db, settings):
+        if instrumented:
+            from compose import external_tls
+
+            tls = external_tls(db, work, settings["FORGIA_DB_ADDRESS"].split(":")[0])
+            settings.update(
+                FORGIA_DB_TLS="verify-full", FORGIA_DB_CA=tls["FORGIA_DB_CA_FILE"]
+            )
+        settings["FORGIA_TEST_SERVER"] = str(binary)
         subprocess.run(
             [exe, "-postgres", *args, "-test.timeout=120s"],
             env=env | settings,
@@ -185,7 +204,8 @@ def integration_suite(binary, env, work, run):
         )
         base = env | {
             "FORGIA_DB_ADDRESS": settings["FORGIA_DB_ADDRESS"],
-            "FORGIA_DB_TLS": "disable",
+            "FORGIA_DB_TLS": settings["FORGIA_DB_TLS"],
+            "FORGIA_DB_CA": settings.get("FORGIA_DB_CA", ""),
         }
         app = base | {"FORGIA_DB_PASSWORD": settings["FORGIA_APP_PASSWORD"]}
         reject(binary, ["migrate"], app, "database")

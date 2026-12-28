@@ -5,9 +5,11 @@ SELECT 1 FROM forgia.installation WHERE compatible
   SELECT FROM forgia.directory d
   LEFT JOIN pg_roles r ON r.rolname='forgia_'||id
   LEFT JOIN pg_namespace n ON n.nspname='org_'||id
-  WHERE CASE WHEN state='ready' THEN
+  WHERE isolating OR CASE WHEN state='ready' THEN
    credential IS NULL OR NOT r.rolcanlogin OR r.oid IS NULL OR n.oid IS NULL OR NOT has_schema_privilege(r.oid,n.oid,'USAGE')
-  WHEN state='failed' THEN has_schema_privilege(r.oid,n.oid,'USAGE')
+  WHEN state='failed' THEN r.rolcanlogin OR has_schema_privilege(r.oid,n.oid,'USAGE')
+    OR EXISTS (SELECT FROM pg_stat_activity WHERE usename=r.rolname)
+    OR EXISTS (SELECT FROM pg_prepared_xacts WHERE owner=r.rolname)
   ELSE r.oid IS NOT NULL OR n.oid IS NOT NULL END
  )
  AND NOT EXISTS (

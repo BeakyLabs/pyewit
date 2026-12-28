@@ -255,7 +255,7 @@ def verify(package, directory, values, external=None):
             reclaim(values["FORGIA_POSTGRES_DIR"])
 
 
-def external_tls(db, folder):
+def external_tls(db, folder, ip=None):
     # The disposable server keeps its own private key. Only the public CA leaves it.
     name = inspect(db)["Name"].lstrip("/")
     docker(
@@ -274,7 +274,7 @@ def external_tls(db, folder):
         "-subj",
         "/CN=" + name,
         "-addext",
-        "subjectAltName=DNS:" + name,
+        "subjectAltName=" + ("IP:" + ip if ip else "DNS:" + name),
         "-keyout",
         "/tmp/server.key",
         "-out",

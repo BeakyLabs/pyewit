@@ -247,6 +247,7 @@ func TestPostgreSQL(t *testing.T) {
 	l.unsafeGrants()
 	l.transactions()
 	l.disconnect()
+	l.isolation()
 	l.drift()
 	l.interrupt()
 	l.faults()
@@ -259,7 +260,7 @@ func (l *lab) drift() {
 	t := l.t
 	for _, g := range [][]string{{initial}, {initial, directory + " "}} {
 		denied(t, l.migrate(g, organizationScripts))
-		expect(t, l.admin, "SELECT count(*) FROM forgia.history", 2)
+		expect(t, l.admin, "SELECT count(*) FROM forgia.history", len(globalScripts))
 	}
 	run(t, l.admin, "UPDATE forgia.history SET checksum='fault' WHERE version=1")
 	denied(t, check(l.app))
@@ -275,7 +276,7 @@ func (l *lab) drift() {
 	run(t, l.admin, "UPDATE org_1.history SET checksum='fault' WHERE version=2")
 	l.success()
 	expect(t, l.app, "SELECT count(*) FROM forgia.directory WHERE id=1 AND state='failed' AND credential IS NULL", 1)
-	forbidden(t, a, "SELECT * FROM org_1.records")
+	denied(t, a.Ping())
 	denied(t, l.store.Within(context.Background(), 1, 1, nil))
 	must(t, l.store.Within(context.Background(), 2, 2, func(tx *sql.Tx) error {
 		_, err := tx.Exec("UPDATE org_2.records SET value=value+1")

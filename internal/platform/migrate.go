@@ -36,7 +36,16 @@ var isolation string
 //go:embed sql/directory.sql
 var compatible string
 
-var globalScripts = []string{initial, directory}
+//go:embed sql/003_fence.sql
+var fencing string
+
+//go:embed sql/fence.sql
+var fence string
+
+//go:embed sql/drain.sql
+var drain string
+
+var globalScripts = []string{initial, directory, fencing}
 var organizationScripts = []string{identity, creationTime}
 
 func checksums(scripts []string) pq.StringArray {
@@ -106,16 +115,35 @@ func upgrade(conn *sql.Conn, global, tenant []string) error {
 			return errDatabase
 		}
 	}
-	if _, err := conn.ExecContext(ctx, "UPDATE forgia.installation SET compatible=true,tenant_version=$1", checksums(tenant)); err != nil {
+	return publish(conn, global, tenant)
+}
+
+func publish(conn *sql.Conn, global, tenant []string) error {
+	ctx := context.Background()
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
 		return errDatabase
 	}
-	if verify(conn, global, tenant) != nil {
+	defer rollback(tx)
+	if _, err := tx.ExecContext(ctx, "UPDATE forgia.installation SET compatible=true,tenant_version=$1", checksums(tenant)); err != nil {
 		return errDatabase
 	}
-	return nil
+	if verify(tx, global, tenant) != nil {
+		return errDatabase
+	}
+	return tx.Commit()
 }
 
 func migrateOne(ctx context.Context, s session, id int64, scripts []string) error {
+	var unfinished bool
+	if err := s.QueryRowContext(ctx, "SELECT isolating FROM forgia.organizations WHERE id=$1", id).Scan(&unfinished); err != nil {
+		return errDatabase
+	}
+	if unfinished {
+		if _, err := s.ExecContext(ctx, fmt.Sprintf(drain, id)); err != nil {
+			return errDatabase
+		}
+	}
 	schema := fmt.Sprintf("org_%d", id)
 	sqlText := fmt.Sprintf(prepare, id) + batch(schema, scripts) + fmt.Sprintf(`
  DO $validate$ BEGIN
@@ -123,19 +151,18 @@ func migrateOne(ctx context.Context, s session, id int64, scripts []string) erro
  END $validate$;
  GRANT USAGE ON SCHEMA org_%[1]d TO forgia_%[1]d;
  GRANT SELECT ON identity TO forgia_%[1]d;
- UPDATE forgia.organizations SET state='ready' WHERE id=%[1]d;`, id)
+ UPDATE forgia.organizations SET state='ready',reactivate=false WHERE id=%[1]d;`, id)
 	if _, err := s.ExecContext(ctx, sqlText); err == nil {
 		return nil
 	}
-	// Revoke schema access even for already authenticated sessions. Failure to
-	// isolate aborts startup. Never emit driver errors or statements with values.
-	_, err := s.ExecContext(ctx, fmt.Sprintf(`
- DO $isolate$ BEGIN
- IF to_regnamespace('org_%[1]d') IS NOT NULL THEN
- REVOKE ALL ON SCHEMA org_%[1]d FROM forgia_%[1]d;
- END IF;
- UPDATE forgia.organizations SET state='failed' WHERE id=%[1]d;
- END $isolate$;`, id))
 	fmt.Fprintln(os.Stderr, "organization unavailable", id)
+	return isolate(ctx, s, id)
+}
+
+func isolate(ctx context.Context, s session, id int64) error {
+	if _, err := s.ExecContext(ctx, fmt.Sprintf(fence, id)); err != nil {
+		return errDatabase
+	}
+	_, err := s.ExecContext(ctx, fmt.Sprintf(drain, id))
 	return err
 }
