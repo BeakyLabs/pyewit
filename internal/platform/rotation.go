@@ -58,7 +58,9 @@ func (m master) remind(previous int64) {
 
 func loadMaster(ctx context.Context, conn *sql.Conn, ids []int64) (master, error) {
 	var m master
-	if err := m.read(ctx, conn); err != nil {
+	if err := conn.QueryRowContext(ctx, metadata+`
+ WHERE key_check IS NOT NULL OR (key_version=1 AND NOT EXISTS
+ (SELECT FROM forgia.organizations WHERE sealed IS NOT NULL))`).Scan(&m.installation, &m.version, &m.proof); err != nil {
 		return m, err
 	}
 	initial := m.proof == nil

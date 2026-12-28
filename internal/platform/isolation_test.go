@@ -41,7 +41,12 @@ func (l *lab) startServer() func() {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	t.Cleanup(cancel)
 	cmd := exec.CommandContext(ctx, file, "serve")
-	cmd.Env = append(os.Environ(), "FORGIA_DB_PASSWORD="+os.Getenv("FORGIA_APP_PASSWORD"))
+	cmd.Env = []string{"FORGIA_DB_PASSWORD=" + os.Getenv("FORGIA_APP_PASSWORD")}
+	for _, key := range []string{"FORGIA_DB_ADDRESS", "FORGIA_DB_TLS", "FORGIA_DB_CA", "FORGIA_KEY_DIR", "OBSERVED", "GOCOVERDIR"} {
+		if value, ok := os.LookupEnv(key); ok {
+			cmd.Env = append(cmd.Env, key+"="+value)
+		}
+	}
 	pipe, err := cmd.StdoutPipe()
 	must(t, err)
 	must(t, cmd.Start())

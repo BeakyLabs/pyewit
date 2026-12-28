@@ -22,6 +22,8 @@ Copy `.env.example` to a private `.env` with mode 0600 or export variables from 
 | `FORGIA_POSTGRES_IMAGE` | Separate database image, default `postgres:17-bookworm`. Use a compatible 17.x image and data directory. |
 | `FORGIA_POSTGRES_PASSWORD` | Required only for full and platform. Supplied to PostgreSQL alone at initial setup. Changing it does not rotate existing credentials. |
 | `FORGIA_DB_ADDRESS` | Required for platform-external-db. Supply `host:port` or `[IPv6]:port`, without credentials. Other Platform packages use `postgres:5432`. |
+| `FORGIA_KEY_DIR` | Private host directory for this installation only. Default `/opt/forgia/keys`. Mounted at `/run/keys` in the two Platform containers. |
+| `FORGIA_MASTER_ROTATE_FROM` | Leave empty for ordinary startup. Only the migrator accepts a rotation request for the current numeric key version. |
 | `FORGIA_GATEWAY_DATA` | Named volume target, default `/var/lib/forgia/gateway`. |
 | `FORGIA_GATEWAY_KEY_FILE` | Reserved key location, default `/run/secrets/gateway.key`. Path syntax only. No secret file should be provisioned yet. |
 | `FORGIA_RUNNER_DATA` | Distinct volume target, default `/var/lib/forgia/runner`. |
@@ -31,7 +33,9 @@ Use normalized absolute container paths below root. Keep volume targets distinct
 
 ## PostgreSQL
 
-Use one dedicated, fresh PostgreSQL 17 cluster and database named `forgia`. Require SCRAM authentication for TCP clients, UTF-8 and trusted administrator access. Keep the cluster, credential files, logs and volumes private. Never enable parameter or statement logging for secret-bearing operations. This preview supports synthetic installations only. It cannot convert earlier installations or import application data.
+Use one dedicated, fresh PostgreSQL 17 cluster and database named `forgia`. Require SCRAM authentication for TCP clients, UTF-8 and trusted administrator access. Keep the cluster, credential files, logs and volumes private. Never enable parameter or statement logging for secret-bearing operations. This preview supports synthetic installations only. The migrator can upgrade synthetic databases from this development series. There is no import from earlier releases.
+
+Before either installation, prepare a separate private host directory for the master key. Choose an absolute path outside database, backup and repository trees. Use a trusted parent, mode 0700 and the host identity mapped to container UID 65532. On a conventional rootful host an administrator can use `install -d -m 0700 -o 65532 -g 65532 /opt/forgia/keys` for a new empty directory. Use a different directory per installation. The migrator writes files with mode 0600. The serving process has a read-only mount. No other service gets this directory. Keep only the versions needed online in this mount.
 
 ### Bundled database
 
@@ -58,11 +62,29 @@ Set `FORGIA_DB_ADDRESS`, `FORGIA_APP_PASSWORD` and `FORGIA_MIGRATOR_PASSWORD` in
 | Administrator | Owns database and bootstraps roles. Keep this identity outside both Platform containers. |
 | `forgia_migrator` | Creates schemas and SQL logins, grants CONNECT, owns migrations and installed objects. CREATEROLE makes this a trusted maintenance identity. |
 | `forgia_provision` | Reserves a positive numeric ID and requests activation only. No direct schema or password access. |
-| `forgia_app` | Reads compatibility and the global directory including login material for ready organizations. Trusted to select the authorized organization. |
+| `forgia_app` | Reads compatibility and the directory with encrypted envelopes for ready organizations. The SQL account alone has no decryption key. |
 | `forgia_scheduler` | CONNECT only. No scheduling operations are available. |
 | `forgia_<id>` | Distinct login for `org_<id>`. Reads its own identity and uses explicitly granted application objects only. No DDL, temporary tables or ledger access. |
 
-The provisioner and scheduler start without passwords. There is no default organization. A pending ID has no schema or login. Only an explicit activation request followed by migration allocates them. No account or invitation flow is available. The installation registry stores generated organization login secrets in readable form for the trusted application. Restrict all database copies and host access accordingly. The schema boundary does not protect against a compromised Platform process, database owner or Docker administrator.
+The provisioner and scheduler start without passwords. There is no default organization. A pending ID has no schema or login. Only an explicit activation request followed by migration allocates them. No account or invitation flow is available. The migrator creates independent random passwords, sends salted SCRAM-SHA-256 verifiers to PostgreSQL and stores only authenticated ciphertext in application tables. The server sees a verifier during provisioning. Keep SQL statement, bind parameter and error parameter logging disabled for credential operations. Never expose a role dump or raw error context.
+
+### Key custody and recovery
+
+At first initialization the migrator generates a 32-byte master key. The database records the installation UUID, key version and a keyed check. HMAC-SHA-256 separates the check and SQL credential encryption purposes. AES-256-GCM uses a fresh random nonce and authenticates installation, key version, organization, role and generation. The serving process checks the authorized ID and decrypts one envelope for a short-lived connection. A wrong or missing master key blocks startup. Invalid ciphertext denies the affected checkout. The trusted Platform process can read the entire directory and use the key. A compromised process, host, Docker administrator, database owner or migrator remains outside the isolation boundary.
+
+As administrator, keep the output of `SELECT installation_id,key_version FROM forgia.installation` with each consistent backup. Back up the corresponding `<installation_id>.<key_version>.key` **separately** in protected offline storage on creation and after rotation. Retain the versions referenced by older copies. Never store key bytes in the manifest. Restore matching database, roles and key file to an isolated environment before serving. Preserve ownership and permissions. A schema-only dump cannot rebuild role passwords. If restoring older credentials, reconcile revocations and request replacement before reconnecting clients. Without the matching key, stop and recover it from the custodian. Never create a substitute for an established installation.
+
+Stop serving before maintenance and coordinate administrators with the migrator. For a master key change, set `FORGIA_MASTER_ROTATE_FROM` to the current version and recreate the two containers. The migrator prepares the next version and re-encrypts all issued credentials, including suspended ones, in one database transaction. Check the version and backup reminder and clear the setting. Repeating the same request after commit does not advance it twice. After interruption preserve both files, inspect the committed version and repeat the same request. If the process died near commit, perform the backup even if the reminder was interrupted. An incomplete new file blocks recovery until a custodian verifies the state.
+
+For a single login, use a protected administrator session. Substitute the verified organization ID for the example 42 and record the current generation. Request a replacement with `UPDATE forgia.organizations SET reissue=true WHERE id=42 AND generation=1` for generation 1. For a durable revocation set `suspended=true,reissue=true` together. Run the migrator, verify `id,state,isolating,suspended,generation,reissue` and confirm the old login fails. A request alone is not proof of revocation. A suspended organization stays offline through rotations. After authorization and repair clear only `suspended` and rerun migration. Preserve independent administrator restrictions. To place a hold during an existing fence use the persistent suspension flag, since repeating NOLOGIN on an already disabled role leaves no distinguishable event.
+
+Upgrading a legacy preview disables and invalidates stored plaintext login passwords before replacement, including failed organizations. It never encrypts the old value for reuse. Historical dumps, physical pages, WAL and logs can still contain the old values. Protect previous copies and repeat the upgrade offline on any restoration.
+
+### Failure boundary
+
+Both installations require the original bootstrap privileges, including CREATEROLE and administration of the generated roles for the migrator. Avoid role memberships, shared roles and proxy logins. No superuser or general signaling grant is required for either Platform process. The migrator serializes upgrades on a reserved session. Its durable global checkpoint denies new application checkouts. On failure it commits NOLOGIN and schema revocation with `isolating=true`. Transactions can still finish **before** isolation is confirmed.
+
+PostgreSQL 17 publishes a starting backend before its initial transaction ends. The migrator waits for unresolved startup transactions, allows a short grace period and signals only the affected role's remaining backends. It borrows that role's privileges in a transaction always rolled back. The drain has a five-second statement deadline and waits up to 1.5 seconds per termination. A fresh check must find no remaining backend, no login permission and no prepared two-phase transaction for the role. Only then can `isolating` clear. SQL prepared statements disappear with their sessions. An unresolved two-phase transaction blocks startup until the responsible coordinator reconciles it. Never guess its outcome. Timeouts, missing privileges and interrupted isolation require investigation and a retry. The final compatibility flag commits with successful verification. Other organizations may then start. A subsequent successful schema migration restores only managed access.
 
 ### Diagnosis and restart
 

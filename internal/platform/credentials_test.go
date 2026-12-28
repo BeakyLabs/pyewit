@@ -126,6 +126,13 @@ func (l *lab) rotate(first master) {
 	var prior []byte
 	must(t, l.admin.QueryRow("SELECT sealed FROM forgia.organizations WHERE id=1").Scan(&prior))
 	password := l.secret(1)
+	run(t, l.admin, "ALTER TABLE forgia.installation RENAME key_check TO missing")
+	denied(t, check(l.app))
+	run(t, l.admin, "ALTER TABLE forgia.installation RENAME missing TO key_check")
+	run(t, l.admin, "UPDATE forgia.installation SET key_check=NULL")
+	denied(t, l.migrate(globalScripts, organizationScripts))
+	_, err := l.admin.Exec("UPDATE forgia.installation SET key_check=$1", first.proof)
+	must(t, err)
 	t.Setenv("FORGIA_MASTER_ROTATE_FROM", "invalid")
 	denied(t, l.migrate(globalScripts, organizationScripts))
 	t.Setenv("FORGIA_MASTER_ROTATE_FROM", "1")
@@ -137,7 +144,7 @@ func (l *lab) rotate(first master) {
 	run(t, l.admin, "ALTER TABLE forgia.installation DROP CONSTRAINT old_only")
 	run(t, l.admin, "UPDATE forgia.organizations SET sealed=decode('10','hex') WHERE id=1")
 	denied(t, l.migrate(globalScripts, organizationScripts))
-	_, err := l.admin.Exec("UPDATE forgia.organizations SET sealed=$1 WHERE id=1", prior)
+	_, err = l.admin.Exec("UPDATE forgia.organizations SET sealed=$1 WHERE id=1", prior)
 	must(t, err)
 	l.success()
 	l.success()
@@ -211,9 +218,6 @@ func (l *lab) revocation(pw string) {
 
 func (l *lab) transitionFailures() {
 	t := l.t
-	run(t, l.admin, "ALTER TABLE forgia.installation RENAME key_check TO missing")
-	denied(t, check(l.app))
-	run(t, l.admin, "ALTER TABLE forgia.installation RENAME missing TO key_check")
 	// A deferred trigger rejects COMMIT, after all envelopes were rewritten.
 	run(t, l.admin, `SET ROLE forgia_migrator;
  CREATE FUNCTION forgia.stop_rotation() RETURNS trigger LANGUAGE plpgsql AS $$
