@@ -4,5 +4,27 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    command: [serve]
     environment:
       FORGIA_DB_ADDRESS: ${FORGIA_DB_ADDRESS:?set FORGIA_DB_ADDRESS to host:port}
+      FORGIA_DB_PASSWORD: ${FORGIA_APP_PASSWORD:?set FORGIA_APP_PASSWORD}
+      FORGIA_DB_TLS: ${FORGIA_DB_TLS:-verify-full}
+      FORGIA_DB_CA: /run/db/ca.pem
+    volumes:
+      - ${FORGIA_DB_CA_FILE:-/etc/ssl/certs/ca-certificates.crt}:/run/db/ca.pem:ro
+    depends_on:
+      forgia-migrator:
+        condition: service_completed_successfully
+  forgia-migrator:
+    image: ${FORGIA_IMAGE_PREFIX:-ghcr.io/fucinalabs}/forgia:${FORGIA_VERSION:-0.3.0}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    command: [migrate]
+    environment:
+      FORGIA_DB_ADDRESS: ${FORGIA_DB_ADDRESS:?set FORGIA_DB_ADDRESS to host:port}
+      FORGIA_DB_PASSWORD: ${FORGIA_MIGRATOR_PASSWORD:?set FORGIA_MIGRATOR_PASSWORD}
+      FORGIA_DB_TLS: ${FORGIA_DB_TLS:-verify-full}
+      FORGIA_DB_CA: /run/db/ca.pem
+    volumes:
+      - ${FORGIA_DB_CA_FILE:-/etc/ssl/certs/ca-certificates.crt}:/run/db/ca.pem:ro

@@ -2,6 +2,8 @@
 set -eu
 . ./scripts/env.sh
 forgia_env check
+go mod verify
+go list -deps ./... >/dev/null
 python3 -I scripts/hooks.py check
 printf 'Verified toolchain: %s\nUser cache: %s\n' "$tools" "$cache"
 printf '%s, %s, %s\n' "$(git --version)" "$(python3 --version)" "$(go version)"

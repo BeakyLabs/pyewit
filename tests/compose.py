@@ -8,15 +8,19 @@ import tempfile
 import time
 from pathlib import Path
 
+from postgres import IMAGE, database, docker, inspect, reclaim, sql
+
+MIGRATOR = "forgia-migrator"
 PACKAGES = {
-    "full": {"platform", "postgres", "gateway", "runner", "sandboxmanager"},
-    "platform": {"platform", "postgres"},
-    "platform-external-db": {"platform"},
+    "full": {MIGRATOR, "platform", "postgres", "gateway", "runner", "sandboxmanager"},
+    "platform": {MIGRATOR, "platform", "postgres"},
+    "platform-external-db": {MIGRATOR, "platform"},
     "gateway": {"gateway"},
     "runner": {"runner", "sandboxmanager"},
     "node": {"gateway", "runner", "sandboxmanager"},
 }
 IMAGES = {
+    MIGRATOR: "forgia",
     "platform": "forgia",
     "gateway": "forgia-gateway",
     "runner": "forgia-runner",
@@ -29,9 +33,51 @@ def require(ok, message):
         raise RuntimeError(message)
 
 
-def verify(package, directory, values):
+def audit_network(state):
+    pg = state["postgres"]
+    (net,) = pg["NetworkSettings"]["Networks"].values()
+    detail = json.loads(docker("network", "inspect", net["NetworkID"]))[0]
+    require(
+        detail["Internal"] and not pg["HostConfig"]["PortBindings"],
+        "database network exposed",
+    )
+    require(
+        set(detail["Containers"]) == {pg["Id"], state["platform"]["Id"]},
+        "unexpected network member",
+    )
+    for role in ["gateway", "runner", "sandboxmanager"]:
+        if role in state:
+            probe = subprocess.run(
+                [
+                    "docker",
+                    "run",
+                    "--rm",
+                    "--network",
+                    "container:" + state[role]["Id"],
+                    IMAGE,
+                    "pg_isready",
+                    "-t",
+                    "1",
+                    "-h",
+                    net["IPAddress"],
+                ],
+                check=False,
+                capture_output=True,
+                timeout=20,
+            )
+            require(probe.returncode == 2, "unexpected access or invalid network probe")
+
+
+def verify(package, directory, values, external=None):
     project = "forgiatest" + secrets.token_hex(7)
     base = ["docker", "compose", "-p", project, "-f", f"compose/{package}.yaml"]
+    if external:
+        (network,) = inspect(external)["NetworkSettings"]["Networks"]
+        overlay = directory / "network.json"
+        overlay.write_text(
+            json.dumps({"networks": {"default": {"external": True, "name": network}}})
+        )
+        base.extend(["-f", str(overlay)])
     clean = {
         k: v for k, v in os.environ.items() if not k.startswith(("COMPOSE_", "FORGIA_"))
     }
@@ -61,7 +107,14 @@ def verify(package, directory, values):
         for _ in range(60):
             snapshot = state()
             if all(
-                item["State"]["Running"]
+                (
+                    item["State"]["Status"] == "exited"
+                    and item["State"]["ExitCode"] == 0
+                    and item["State"]["FinishedAt"]
+                    <= snapshot["platform"]["State"]["StartedAt"]
+                )
+                if name == MIGRATOR
+                else item["State"]["Running"]
                 and (
                     item["State"]["Health"]["Status"] == "healthy"
                     if name == "postgres"
@@ -89,6 +142,13 @@ def verify(package, directory, values):
                 values["FORGIA_POSTGRES_PASSWORD"] not in json.dumps(service),
                 "password exposure",
             )
+            if name != MIGRATOR:
+                require(
+                    "migrator" not in json.dumps(service.get("volumes", []))
+                    and values.get("FORGIA_MIGRATOR_PASSWORD", "unused-marker")
+                    not in json.dumps(service),
+                    "migration credential exposure",
+                )
             expected = (
                 values["FORGIA_IMAGE_PREFIX"]
                 + "/"
@@ -116,9 +176,43 @@ def verify(package, directory, values):
         # Only the public PostgreSQL dependency may need pulling on a clean host.
         if "postgres" in services:
             compose("pull", "--policy", "missing", "postgres")
+        if external:
+            failure = compose(
+                "up",
+                "--pull",
+                "never",
+                "-d",
+                env_file=False,
+                settings=values
+                | {"FORGIA_MIGRATOR_PASSWORD": values["FORGIA_APP_PASSWORD"]},
+                check=False,
+            )
+            require(
+                failure.returncode
+                and not compose("ps", "-q", "platform").stdout.strip(),
+                "invalid credentials started Platform",
+            )
+            compose("down", "--volumes")
         compose("up", "--pull", "never", "-d", env_file=False)
         first = ready()
-        compose("restart")
+        db = external
+        if "postgres" in first:
+            audit_network(first)
+            db = first["postgres"]["Id"]
+        if db:
+            require(
+                first["platform"]["Config"]["User"] == "65532:65532"
+                and first[MIGRATOR]["Image"] == first["platform"]["Image"],
+                "image or user",
+            )
+            sql(
+                db,
+                "SET ROLE forgia_provision; INSERT INTO forgia.organizations(id) VALUES(1),(2); SELECT forgia.activate(1); SELECT forgia.activate(2)",
+            )
+            compose("stop")
+            compose("up", "-d", "--pull", "never")
+        else:
+            compose("restart")
         second = ready()
         require(
             all(
@@ -129,16 +223,27 @@ def verify(package, directory, values):
         )
         compose("up", "--pull", "never", "-d", "--force-recreate")
         final = ready()
+        if db:
+            db = external or final["postgres"]["Id"]
+            require(
+                sql(db, "SELECT count(*) FROM forgia.organizations WHERE state='ready'")
+                == "2",
+                "lost data",
+            )
         for name, item in final.items():
             require(item["Id"] != first[name]["Id"], "recreation failed")
-            require(item["Mounts"] == first[name]["Mounts"], "volume mismatch")
+            require(
+                sorted(item["Mounts"], key=str)
+                == sorted(first[name]["Mounts"], key=str),
+                "volume mismatch",
+            )
         compose("stop")
         for name, item in state().items():
             require(
                 item["State"]["Status"] == "exited" and item["State"]["ExitCode"] == 0,
                 name,
             )
-            if name != "postgres":
+            if name not in ("postgres", MIGRATOR):
                 require(
                     f"{name} stopped" in compose("logs", name).stdout,
                     "missing shutdown",
@@ -146,6 +251,44 @@ def verify(package, directory, values):
         print(package, "OK", flush=True)
     finally:
         compose("down", "--volumes")
+        if "postgres" in services:
+            reclaim(values["FORGIA_POSTGRES_DIR"])
+
+
+def external_tls(db, folder):
+    # The disposable server keeps its own private key. Only the public CA leaves it.
+    name = inspect(db)["Name"].lstrip("/")
+    docker(
+        "exec",
+        "-u",
+        "postgres",
+        db,
+        "openssl",
+        "req",
+        "-newkey",
+        "rsa:2048",
+        "-nodes",
+        "-x509",
+        "-days",
+        "1",
+        "-subj",
+        "/CN=" + name,
+        "-addext",
+        "subjectAltName=DNS:" + name,
+        "-keyout",
+        "/tmp/server.key",
+        "-out",
+        "/tmp/server.crt",
+    )
+    sql(
+        db,
+        "ALTER SYSTEM SET ssl_cert_file='/tmp/server.crt'; ALTER SYSTEM SET ssl_key_file='/tmp/server.key'; ALTER SYSTEM SET ssl='on'; SELECT pg_reload_conf()",
+    )
+    ca = folder / "ca.pem"
+    ca.write_text(docker("exec", db, "cat", "/tmp/server.crt") + "\n")
+    ca.chmod(0o644)
+    require(sql(db, "SHOW ssl") == "on", "TLS unavailable")
+    return {"FORGIA_DB_CA_FILE": str(ca), "FORGIA_DB_ADDRESS": name + ":5432"}
 
 
 if __name__ == "__main__":
@@ -160,4 +303,19 @@ if __name__ == "__main__":
             "FORGIA_SANDBOX_ROOT": "/test/sandboxes",
         }
         for variant in PACKAGES:
-            verify(variant, Path(temp), config)
+            folder = Path(temp) / variant
+            folder.mkdir()
+            values = config | {"FORGIA_POSTGRES_DIR": str(folder / "data")}
+            if variant == "platform-external-db":
+                with database(True) as (db, settings):
+                    env = {
+                        k: settings[k]
+                        for k in (
+                            "FORGIA_APP_PASSWORD",
+                            "FORGIA_MIGRATOR_PASSWORD",
+                        )
+                    }
+                    env.update(external_tls(db, folder))
+                    verify(variant, folder, values | env, db)
+            else:
+                verify(variant, folder, values)

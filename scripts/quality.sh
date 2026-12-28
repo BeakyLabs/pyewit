@@ -80,6 +80,7 @@ case "${1:-}" in
     shift
     intermediate "$@"
     stage=coverage
+    python3 tests/postgres.py
     python3 tests/metrics.py
     stage=negative
     python3 tests/negative.py

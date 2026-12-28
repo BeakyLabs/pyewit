@@ -1,4 +1,4 @@
-"""Exercise the actual foreground binaries. No services or network required."""
+"""Offline command checks plus full lifecycle against the preflight database."""
 
 import select
 import subprocess
@@ -15,35 +15,51 @@ SETTINGS = {
 }
 
 
+def lifecycle(binary, role, env):
+    with subprocess.Popen(
+        [binary, "serve"],
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    ) as process:
+        try:
+            if not select.select([process.stdout], [], [], 10)[0]:
+                raise RuntimeError(f"{role} startup timeout")
+            first = process.stdout.readline()
+            process.terminate()
+            out, err = process.communicate(timeout=10)
+            if (process.returncode, first, out, err) != (
+                0,
+                f"{role} started (process only)\n",
+                f"{role} stopped\n",
+                "",
+            ):
+                raise RuntimeError(f"{role} lifecycle failed")
+        finally:
+            if process.poll() is None:
+                process.kill()
+
+
 def exercise(directory, extra=None):
     for role, settings in SETTINGS.items():
         binary = directory / role
         env = settings | (extra or {})
-        with subprocess.Popen(
-            [binary, "serve"],
-            env=env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-        ) as process:
-            try:
-                if not select.select([process.stdout], [], [], 10)[0]:
-                    raise RuntimeError(f"{role} startup timeout")
-                first = process.stdout.readline()
-                process.terminate()
-                out, err = process.communicate(timeout=10)
-                if (process.returncode, first, out, err) != (
-                    0,
-                    f"{role} started (process only)\n",
-                    f"{role} stopped\n",
-                    "",
-                ):
-                    raise RuntimeError(f"{role} lifecycle failed")
-            finally:
-                if process.poll() is None:
-                    process.kill()
-        for args in [[], ["migrate"], ["serve", "extra"]]:
+        if role == "platform":
+            reject(binary, ["serve"], env, "FORGIA_DB_PASSWORD")
+            reject(binary, ["migrate"], env, "FORGIA_DB_PASSWORD")
+            reject(
+                binary,
+                ["serve"],
+                env | {"FORGIA_DB_PASSWORD_FILE": "/absent"},
+                "database",
+            )
+        else:
+            lifecycle(binary, role, env)
+        for args in [[], ["serve", "extra"], ["migrate", "extra"]]:
             reject(binary, args, env, "serve")
+        if role != "platform":
+            reject(binary, ["migrate"], env, "serve")
         for key in settings:
             for value in ("", "private-marker", "/", "/x/../y"):
                 reject(binary, ["serve"], env | {key: value}, key)

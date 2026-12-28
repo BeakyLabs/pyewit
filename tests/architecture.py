@@ -24,6 +24,8 @@ def check(root):
     graph = {}
     for line in go("list", "-buildvcs=false", "-f", fmt, "./...").splitlines():
         src, *targets = line.split()
+        if "github.com/lib/pq" in targets and src != MODULE + "/internal/platform":
+            raise ValueError(f"forbidden: {src} -> github.com/lib/pq")
         graph[src] = {node for node in targets if node.startswith(MODULE + "/")}
     for role in ROLES:
         entry = MODULE + "/cmd/" + role
@@ -50,7 +52,10 @@ def check(root):
 def fixture(root, name, dependency):
     path = root / name
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(f'package {path.parent.name}\nimport _ "{MODULE}/{dependency}"\n')
+    target = (
+        dependency if dependency == "github.com/lib/pq" else f"{MODULE}/{dependency}"
+    )
+    path.write_text(f'package {path.parent.name}\nimport _ "{target}"\n')
 
 
 def negative():
@@ -60,6 +65,7 @@ def negative():
         ("internal/shared", None, "internal/platform"),
         ("internal/shared", "helper", "internal/platform"),
         ("cmd/gateway", None, "internal/platform"),
+        ("internal/platform/example", None, "github.com/lib/pq"),
     ]:
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)
@@ -80,7 +86,7 @@ def negative():
                     raise
             else:
                 raise RuntimeError(f"accepted {src} -> {dest}")
-    print("architecture OK • 5 forbidden graphs rejected")
+    print("architecture OK • 6 forbidden graphs rejected")
 
 
 if __name__ == "__main__":

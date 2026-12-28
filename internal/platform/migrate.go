@@ -1,0 +1,141 @@
+package platform
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	_ "embed"
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/lib/pq"
+)
+
+//go:embed sql/001_global.sql
+var initial string
+
+//go:embed sql/002_directory.sql
+var directory string
+
+//go:embed sql/001_organization.sql
+var identity string
+
+//go:embed sql/002_organization.sql
+var creationTime string
+
+//go:embed sql/global.sql
+var bootstrap string
+
+//go:embed sql/prepare.sql
+var prepare string
+
+//go:embed sql/isolation.sql
+var isolation string
+
+//go:embed sql/directory.sql
+var compatible string
+
+var globalScripts = []string{initial, directory}
+var organizationScripts = []string{identity, creationTime}
+
+func checksums(scripts []string) pq.StringArray {
+	sums := make(pq.StringArray, len(scripts))
+	for i := 0; i < len(scripts); i++ {
+		sums[i] = fmt.Sprintf("%x", sha256.Sum256([]byte(scripts[i])))
+	}
+	return sums
+}
+
+// Only embedded scripts and generated identifiers enter this batch. PostgreSQL
+// executes each simple-query message as one implicit transaction, ledger included.
+func batch(schema string, scripts []string) string {
+	sums := checksums(scripts)
+	var b strings.Builder
+	fmt.Fprintf(&b, "SET LOCAL search_path=%s,pg_catalog; DO $migrate$ BEGIN\n", schema)
+	for i := 0; i < len(scripts); i++ {
+		fmt.Fprintf(&b, `IF (SELECT count(*) FROM history) < %[1]d THEN
+ %[2]s
+ INSERT INTO history VALUES(%[1]d,'%[3]s');
+ ELSIF NOT EXISTS(SELECT FROM history WHERE version=%[1]d AND checksum='%[3]s') THEN
+ RAISE EXCEPTION 'incompatible migration';
+ END IF;
+`, i+1, scripts[i], sums[i])
+	}
+	fmt.Fprintf(&b, "IF (SELECT count(*) FROM history) <> %d THEN RAISE EXCEPTION 'missing migration'; END IF; END $migrate$;", len(scripts))
+	return b.String()
+}
+
+type session interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}
+
+func verify(s session, global, tenant []string) error {
+	var ok int
+	if err := s.QueryRowContext(context.Background(), isolation).Scan(&ok); err != nil {
+		return errDatabase
+	}
+	return s.QueryRowContext(context.Background(), compatible, checksums(global), checksums(tenant)).Scan(&ok)
+}
+
+func check(db *sql.DB) error {
+	if verify(db, globalScripts, organizationScripts) != nil {
+		return errDatabase
+	}
+	return nil
+}
+
+// One physical session owns the lock until the short-lived migrator closes.
+// A lost session cannot reconnect and silently continue without the lock.
+func upgrade(conn *sql.Conn, global, tenant []string) error {
+	ctx := context.Background()
+	var ok int
+	if err := conn.QueryRowContext(ctx, isolation+" AND current_user='forgia_migrator'").Scan(&ok); err != nil {
+		return errDatabase
+	}
+	if _, err := conn.ExecContext(ctx, "SELECT pg_advisory_lock(724009);"+bootstrap+batch("forgia", global)+"UPDATE forgia.installation SET compatible=false;"); err != nil {
+		return errDatabase
+	}
+	var ids pq.Int64Array
+	if err := conn.QueryRowContext(ctx, "SELECT array_agg(id ORDER BY id) FROM forgia.organizations WHERE state <> 'pending'").Scan(&ids); err != nil {
+		return errDatabase
+	}
+	for i := 0; i < len(ids); i++ {
+		if err := migrateOne(ctx, conn, ids[i], tenant); err != nil {
+			return errDatabase
+		}
+	}
+	if _, err := conn.ExecContext(ctx, "UPDATE forgia.installation SET compatible=true,tenant_version=$1", checksums(tenant)); err != nil {
+		return errDatabase
+	}
+	if verify(conn, global, tenant) != nil {
+		return errDatabase
+	}
+	return nil
+}
+
+func migrateOne(ctx context.Context, s session, id int64, scripts []string) error {
+	schema := fmt.Sprintf("org_%d", id)
+	sqlText := fmt.Sprintf(prepare, id) + batch(schema, scripts) + fmt.Sprintf(`
+ DO $validate$ BEGIN
+ IF (SELECT organization_id FROM identity) IS DISTINCT FROM %d THEN RAISE EXCEPTION 'wrong organization'; END IF;
+ END $validate$;
+ GRANT USAGE ON SCHEMA org_%[1]d TO forgia_%[1]d;
+ GRANT SELECT ON identity TO forgia_%[1]d;
+ UPDATE forgia.organizations SET state='ready' WHERE id=%[1]d;`, id)
+	if _, err := s.ExecContext(ctx, sqlText); err == nil {
+		return nil
+	}
+	// Revoke schema access even for already authenticated sessions. Failure to
+	// isolate aborts startup. Never emit driver errors or statements with values.
+	_, err := s.ExecContext(ctx, fmt.Sprintf(`
+ DO $isolate$ BEGIN
+ IF to_regnamespace('org_%[1]d') IS NOT NULL THEN
+ REVOKE ALL ON SCHEMA org_%[1]d FROM forgia_%[1]d;
+ END IF;
+ UPDATE forgia.organizations SET state='failed' WHERE id=%[1]d;
+ END $isolate$;`, id))
+	fmt.Fprintln(os.Stderr, "organization unavailable", id)
+	return err
+}

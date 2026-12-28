@@ -4,19 +4,62 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    command: [serve]
     environment:
       FORGIA_DB_ADDRESS: postgres:5432
+      FORGIA_DB_TLS: disable
+      FORGIA_DB_PASSWORD_FILE: /run/db/password
+    group_add: ["999"]
+    volumes:
+      - ${FORGIA_POSTGRES_DIR:-/opt/forgia/postgres}/app:/run/db:ro
+    networks: [default, database]
+    depends_on:
+      forgia-migrator:
+        condition: service_completed_successfully
+  forgia-migrator:
+    image: ${FORGIA_IMAGE_PREFIX:-ghcr.io/fucinalabs}/forgia:${FORGIA_VERSION:-0.3.0}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    command: [migrate]
+    environment:
+      FORGIA_DB_ADDRESS: postgres:5432
+      FORGIA_DB_TLS: disable
+      FORGIA_DB_PASSWORD_FILE: /run/db/password
+    group_add: ["999"]
+    volumes:
+      - ${FORGIA_POSTGRES_DIR:-/opt/forgia/postgres}/migrator:/run/db:ro
+    networks: [database]
     depends_on:
       postgres:
         condition: service_healthy
   postgres:
     image: ${FORGIA_POSTGRES_IMAGE:-postgres:17-bookworm}
+    networks: [database]
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        cd /var/lib/postgresql/data
+        if [ ! -s cluster/PG_VERSION ]; then
+          test ! -e PG_VERSION && test ! -e app/password && test ! -e migrator/password || exit 1
+          install -m 0444 /bootstrap.sql /docker-entrypoint-initdb.d/01-bootstrap.sql
+          install -m 0444 /credentials.sh /docker-entrypoint-initdb.d/02-credentials.sh
+          chown postgres:postgres .
+          chmod 700 .
+          install -d -m 750 -o postgres -g postgres app migrator
+        fi
+        exec docker-entrypoint.sh postgres
     environment:
+      POSTGRES_DB: forgia
       POSTGRES_PASSWORD: ${FORGIA_POSTGRES_PASSWORD:?set FORGIA_POSTGRES_PASSWORD for local PostgreSQL}
+      PGDATA: /var/lib/postgresql/data/cluster
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - ${FORGIA_POSTGRES_DIR:-/opt/forgia/postgres}:/var/lib/postgresql/data
+      - ./bootstrap.sql:/bootstrap.sql:ro
+      - ./credentials.sh:/credentials.sh:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "forgia"]
       interval: 2s
       timeout: 3s
       retries: 30
@@ -55,7 +98,9 @@ services:
         source: sandboxmanagerdata
         target: ${FORGIA_SANDBOX_ROOT:-/var/lib/forgia/sandboxes}
 volumes:
-  pgdata: {}
   gatewaydata: {}
   runnerdata: {}
   sandboxmanagerdata: {}
+networks:
+  database:
+    internal: true

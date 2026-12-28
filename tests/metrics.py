@@ -10,6 +10,7 @@ import tempfile
 from pathlib import Path
 
 from git_lab import isolated
+from postgres import integration_suite
 from process import exercise
 
 REPORTS = Path("reports")
@@ -125,6 +126,7 @@ func phaseProbe(id string, result bool) bool {
     binaries.mkdir()
     run("go", "build", "-buildvcs=false", "-o", binaries, "./cmd/...", cwd=work)
     exercise(binaries, {"OBSERVED": str(observed)})
+    integration_suite(binaries / "platform", {"OBSERVED": str(observed)}, work, run)
     return {
         k: [sum((observed / key).exists() for key in v), len(v)]
         for k, v in probes.items()
@@ -223,6 +225,7 @@ def coverage(work, items):
         "./cmd/...",
     )
     exercise(binary, {"GOCOVERDIR": str(counters)})
+    integration_suite(binary / "platform", {"GOCOVERDIR": str(counters)}, work, run)
     profile = REPORTS / "coverage.out"
     run("go", "tool", "covdata", "textfmt", f"-i={counters}", "-o", profile)
     functions = run("go", "tool", "cover", f"-func={profile}")

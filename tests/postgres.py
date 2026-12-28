@@ -1,0 +1,217 @@
+"""Disposable PostgreSQL on a private bridge. No host port, ambient DB or shared data."""
+
+import contextlib
+import json
+import os
+import secrets
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+
+IMAGE = "postgres:17-bookworm"
+
+
+def docker(*args, env=None, data=None):
+    return subprocess.run(
+        ["docker", *args],
+        capture_output=True,
+        check=True,
+        text=True,
+        env=env,
+        input=data,
+        timeout=160,
+    ).stdout.strip()
+
+
+def inspect(container):
+    return json.loads(docker("inspect", container))[0]
+
+
+def sql(container, statement):
+    return docker(
+        "exec",
+        "-i",
+        container,
+        "psql",
+        "-XAtq",
+        "-U",
+        "postgres",
+        "-d",
+        "forgia",
+        "-v",
+        "ON_ERROR_STOP=1",
+        data=statement,
+    )
+
+
+def clean_env():
+    return {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith(("COMPOSE_", "FORGIA_", "POSTGRES_", "PG"))
+    }
+
+
+def reclaim(directory):
+    # Only the fresh private fixture mounted here, after the database stops.
+    docker(
+        "run",
+        "--rm",
+        "--network",
+        "none",
+        "--mount",
+        f"type=bind,src={directory},dst=/fixture",
+        IMAGE,
+        "chown",
+        "-R",
+        f"{os.getuid()}:{os.getgid()}",
+        "/fixture",
+    )
+
+
+@contextlib.contextmanager
+def database(external):
+    project = "forgiapg" + secrets.token_hex(8)
+    password = secrets.token_hex(24)
+    with tempfile.TemporaryDirectory() as work:
+        env = clean_env() | {
+            "FORGIA_POSTGRES_PASSWORD": password,
+            "FORGIA_POSTGRES_DIR": work,
+        }
+        base = (
+            "compose",
+            "--env-file",
+            os.devnull,
+            "-p",
+            project,
+            "-f",
+            "compose/platform.yaml",
+        )
+        try:
+            if external:
+                docker("network", "create", "--internal", project)
+                db = docker(
+                    "run",
+                    "--name",
+                    project,
+                    "--network",
+                    project,
+                    "-d",
+                    "--tmpfs",
+                    "/var/lib/postgresql/data:rw,size=1g",
+                    "-e",
+                    "POSTGRES_PASSWORD",
+                    "-e",
+                    "POSTGRES_DB=forgia",
+                    IMAGE,
+                    env=env | {"POSTGRES_PASSWORD": password},
+                )
+            else:
+                docker(*base, "up", "--wait", "postgres", env=env)
+                db = docker(*base, "ps", "-q", "postgres", env=env)
+            for _ in range(90):
+                if inspect(db)["State"]["Running"]:
+                    try:
+                        docker(
+                            "exec",
+                            db,
+                            "pg_isready",
+                            "-h",
+                            "127.0.0.1",
+                            "-U",
+                            "postgres",
+                            "-d",
+                            "forgia",
+                        )
+                        break
+                    except subprocess.CalledProcessError:
+                        time.sleep(0.25)
+            else:
+                raise RuntimeError("PostgreSQL failed to start")
+            settings = {"FORGIA_DB_TLS": "disable", "FORGIA_TEST_ADMIN": password}
+            if external:
+                sql(db, Path("compose/bootstrap.sql").read_text())
+                for role in ["app", "migrator"]:
+                    secret = secrets.token_hex(24)
+                    sql(db, f"ALTER ROLE forgia_{role} PASSWORD '{secret}'")
+                    settings[f"FORGIA_{role.upper()}_PASSWORD"] = secret
+            else:
+                for role in ["app", "migrator"]:
+                    settings[f"FORGIA_{role.upper()}_PASSWORD"] = docker(
+                        "exec", db, "cat", f"/var/lib/postgresql/data/{role}/password"
+                    )
+            for role in ["provision", "scheduler"]:
+                secret = secrets.token_hex(24)
+                sql(db, f"ALTER ROLE forgia_{role} PASSWORD '{secret}'")
+                settings[f"FORGIA_{role.upper()}_PASSWORD"] = secret
+            (net,) = inspect(db)["NetworkSettings"]["Networks"].values()
+            settings["FORGIA_DB_ADDRESS"] = net["IPAddress"] + ":5432"
+            yield db, settings
+        finally:
+            if external:
+                try:
+                    docker("rm", "-f", project)
+                finally:
+                    docker("network", "rm", project)
+            else:
+                docker(*base, "down", "--volumes", env=env)
+                reclaim(work)
+
+
+def integration_suite(binary, env, work, run):
+    from process import lifecycle, reject
+
+    instrumented = "OBSERVED" in env
+    exe = work / "postgres-test"
+    options = [] if instrumented else ["-cover", "-covermode=set"]
+    args = [] if instrumented else ["-test.gocoverdir=" + env["GOCOVERDIR"]]
+    run(
+        "go",
+        "test",
+        "-buildvcs=false",
+        "-c",
+        "-o",
+        exe,
+        *options,
+        "./internal/platform",
+        cwd=work if instrumented else Path.cwd(),
+    )
+    with database(instrumented) as (db, settings):
+        subprocess.run(
+            [exe, "-postgres", *args, "-test.timeout=120s"],
+            env=env | settings,
+            check=True,
+        )
+        base = env | {
+            "FORGIA_DB_ADDRESS": settings["FORGIA_DB_ADDRESS"],
+            "FORGIA_DB_TLS": "disable",
+        }
+        app = base | {"FORGIA_DB_PASSWORD": settings["FORGIA_APP_PASSWORD"]}
+        reject(binary, ["migrate"], app, "database")
+        path = work / "login"
+        path.write_text(settings["FORGIA_MIGRATOR_PASSWORD"])
+        migrate = base | {"FORGIA_DB_PASSWORD_FILE": str(path)}
+        subprocess.run([binary, "migrate"], env=migrate, check=True)
+        lifecycle(binary, "platform", app)
+        sql(db, "GRANT USAGE ON SCHEMA org_2 TO forgia_1")
+        reject(binary, ["migrate"], migrate, "database")
+        reject(binary, ["serve"], app, "database")
+
+
+if __name__ == "__main__":
+    with database(True) as (_, cfg):
+        subprocess.run(
+            [
+                "go",
+                "test",
+                "-count=1",
+                "-v",
+                "./internal/platform",
+                "-args",
+                "-postgres",
+                "-scale",
+            ],
+            check=True,
+            env=clean_env() | cfg,
+        )

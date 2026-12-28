@@ -37,7 +37,13 @@ func (s *source) describe(f *token.File, n ast.Node) {
 	case *ast.IfStmt:
 		s.condition(f, node.Cond)
 		s.Lines = append(s.Lines, line)
-	case *ast.ForStmt, *ast.RangeStmt, *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt:
+	case *ast.ForStmt:
+		if node.Cond == nil {
+			panic("loop requires a measurable condition")
+		}
+		s.condition(f, node.Cond)
+		s.Lines = append(s.Lines, line)
+	case *ast.RangeStmt, *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt:
 		panic("extend branch measurement for " + s.File)
 	case *ast.BlockStmt:
 		// Go counts the initializer as part of its if, not a second statement.
