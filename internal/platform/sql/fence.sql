@@ -9,6 +9,9 @@ DECLARE
 BEGIN
  SELECT rolcanlogin INTO active FROM pg_roles WHERE rolname=account;
  IF active IS NOT NULL THEN
+   IF to_regnamespace(tenant) IS NOT NULL AND NOT has_schema_privilege(account,tenant,'USAGE') THEN
+     UPDATE forgia.organizations SET suspended=true WHERE id=target AND state='ready';
+   END IF;
    EXECUTE format('ALTER ROLE %%I NOLOGIN',account);
    IF to_regnamespace(tenant) IS NOT NULL THEN
      EXECUTE format('REVOKE ALL ON SCHEMA %%I FROM %%I',tenant,account);

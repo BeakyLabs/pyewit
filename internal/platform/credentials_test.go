@@ -3,7 +3,6 @@ package platform
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -31,6 +30,10 @@ func (l *lab) legacy() {
 	must(t, l.app.QueryRow("SELECT credential FROM forgia.directory WHERE id=1").Scan(&pw))
 	old := connect(t, l.cfg, "forgia_1", pw)
 	old.SetMaxIdleConns(0)
+	run(t, l.admin, "SET ROLE forgia_migrator;"+batch("forgia", globalScripts)+"ALTER TABLE forgia.installation ADD CONSTRAINT no_marker CHECK(key_check IS NULL); RESET ROLE")
+	denied(t, l.migrate(globalScripts, organizationScripts[:1]))
+	denied(t, old.Ping())
+	run(t, l.admin, "ALTER TABLE forgia.installation DROP CONSTRAINT no_marker")
 	must(t, l.migrate(globalScripts, organizationScripts[:1]))
 	denied(t, old.Ping())
 	expect(t, l.admin, "SELECT count(*) FROM information_schema.columns WHERE table_schema='forgia' AND column_name IN ('secret','credential')", 0)
@@ -76,11 +79,22 @@ func (l *lab) secrets() {
 	l.fileFailures(m)
 	l.rotate(m)
 	l.revocation(pw)
+	run(t, l.admin, "REVOKE USAGE ON SCHEMA org_1 FROM forgia_1")
+	l.success()
+	l.success()
+	l.unavailable()
+	run(t, l.admin, "UPDATE forgia.organizations SET suspended=false WHERE id=1")
+	l.success()
 }
 
 func (l *lab) fileFailures(m master) {
 	t := l.t
 	path := m.path()
+	f, err := os.Open(path)
+	must(t, err)
+	must(t, f.Close())
+	_, err = readKey(f)
+	denied(t, err)
 	original, err := os.ReadFile(path)
 	must(t, err)
 	must(t, os.Rename(path, path+".offline"))
@@ -112,7 +126,10 @@ func (l *lab) rotate(first master) {
 	var prior []byte
 	must(t, l.admin.QueryRow("SELECT sealed FROM forgia.organizations WHERE id=1").Scan(&prior))
 	password := l.secret(1)
+	t.Setenv("FORGIA_MASTER_ROTATE_FROM", "invalid")
+	denied(t, l.migrate(globalScripts, organizationScripts))
 	t.Setenv("FORGIA_MASTER_ROTATE_FROM", "1")
+	l.transitionFailures()
 	// Abort at publication. Neither the old envelope nor its version may change.
 	run(t, l.admin, "ALTER TABLE forgia.installation ADD CONSTRAINT old_only CHECK(key_version=1)")
 	denied(t, l.migrate(globalScripts, organizationScripts))
@@ -166,7 +183,8 @@ func (l *lab) revocation(pw string) {
 	b := l.secret(2)
 	old := connect(t, l.cfg, "forgia_1", pw)
 	old.SetMaxIdleConns(0)
-	run(t, l.admin, "UPDATE forgia.organizations SET suspended=true,reissue=true WHERE id=1")
+	run(t, l.admin, "UPDATE forgia.organizations SET suspended=true WHERE id=1")
+	l.blockedRotation()
 	l.unavailable()
 	l.success()
 	denied(t, old.Ping())
@@ -188,5 +206,63 @@ func (l *lab) revocation(pw string) {
 	l.unavailable()
 	run(t, l.admin, "ALTER ROLE forgia_1 LOGIN")
 	l.success()
-	expect(t, l.admin, fmt.Sprintf("SELECT count(*) FROM pg_roles WHERE rolname='forgia_%d' AND rolcanlogin", 1), 1)
+	expect(t, l.admin, "SELECT count(*) FROM pg_roles WHERE rolname='forgia_1' AND rolcanlogin", 1)
+}
+
+func (l *lab) transitionFailures() {
+	t := l.t
+	run(t, l.admin, "ALTER TABLE forgia.installation RENAME key_check TO missing")
+	denied(t, check(l.app))
+	run(t, l.admin, "ALTER TABLE forgia.installation RENAME missing TO key_check")
+	// A deferred trigger rejects COMMIT, after all envelopes were rewritten.
+	run(t, l.admin, `SET ROLE forgia_migrator;
+ CREATE FUNCTION forgia.stop_rotation() RETURNS trigger LANGUAGE plpgsql AS $$
+ BEGIN RAISE EXCEPTION 'fixture abort'; END $$;
+ CREATE CONSTRAINT TRIGGER stop AFTER UPDATE OF key_version ON forgia.installation DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION forgia.stop_rotation();
+ RESET ROLE`)
+	denied(t, l.migrate(globalScripts, organizationScripts))
+	expect(t, l.admin, "SELECT key_version FROM forgia.installation", 1)
+	run(t, l.admin, "DROP TRIGGER stop ON forgia.installation; DROP FUNCTION forgia.stop_rotation()")
+}
+
+func (l *lab) blockedRotation() {
+	t := l.t
+	run(t, l.admin, "UPDATE forgia.organizations SET reissue=true WHERE id=1")
+	for _, predicate := range []string{"NOT isolating", "generation=1"} {
+		run(t, l.admin, "ALTER TABLE forgia.organizations ADD CONSTRAINT refuse CHECK ("+predicate+") NOT VALID")
+		denied(t, l.migrate(globalScripts, organizationScripts))
+		denied(t, check(l.app))
+		expect(t, l.admin, "SELECT generation FROM forgia.organizations WHERE id=1 AND reissue", 1)
+		run(t, l.admin, "ALTER TABLE forgia.organizations DROP CONSTRAINT refuse")
+	}
+}
+
+// The Python fixture restores the actual registry dump to a separate database
+// and advances the live key. Only the archived version can recover a login.
+func TestRestored(t *testing.T) {
+	if !*integration || os.Getenv("FORGIA_TEST_RESTORE") != "yes" {
+		t.Skip("requires disposable restore")
+	}
+	cfg, err := endpoint()
+	must(t, err)
+	copyCfg := cfg
+	copyCfg.Database = "recovery"
+	restored := connect(t, copyCfg, "forgia_app", os.Getenv("FORGIA_APP_PASSWORD"))
+	ctx := context.Background()
+	var old master
+	must(t, old.read(ctx, restored))
+	current := old
+	current.version++
+	newer, err := os.ReadFile(current.path())
+	must(t, err)
+	t.Run("wrong version", func(t *testing.T) {
+		t.Setenv("FORGIA_KEY_DIR", t.TempDir())
+		must(t, os.WriteFile(old.path(), newer, 0600))
+		_, e := login(ctx, restored, 1)
+		denied(t, e)
+	})
+	secret, err := login(ctx, restored, 1)
+	must(t, err)
+	tenant := connect(t, cfg, "forgia_1", secret)
+	expect(t, tenant, "SELECT organization_id FROM org_1.identity", 1)
 }

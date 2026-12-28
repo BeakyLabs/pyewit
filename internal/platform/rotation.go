@@ -74,8 +74,15 @@ func loadMaster(ctx context.Context, conn *sql.Conn, ids []int64) (master, error
 		}
 		m.remind(0)
 	}
-	if os.Getenv("FORGIA_MASTER_ROTATE_FROM") == strconv.FormatInt(m.version, 10) {
+	return m.requested(ctx, conn, ids, os.Getenv("FORGIA_MASTER_ROTATE_FROM"))
+}
+
+func (m master) requested(ctx context.Context, conn *sql.Conn, ids []int64, from string) (master, error) {
+	if from == strconv.FormatInt(m.version, 10) {
 		return m.rotate(ctx, conn, ids)
+	}
+	if from != "" && from != strconv.FormatInt(m.version-1, 10) {
+		return master{}, errDatabase
 	}
 	return m, nil
 }

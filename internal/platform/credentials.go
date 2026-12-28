@@ -37,12 +37,17 @@ func randomBytes(n int) []byte {
 }
 
 func createKey(path string) error {
+	dir, err := os.Open(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	defer release(dir)
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return err
 	}
 	_, writeErr := file.Write(randomBytes(32))
-	return errors.Join(writeErr, file.Sync(), file.Close())
+	return errors.Join(writeErr, file.Sync(), file.Close(), dir.Sync())
 }
 
 func derive(key []byte, label string) []byte {

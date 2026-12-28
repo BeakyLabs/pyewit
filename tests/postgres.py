@@ -211,7 +211,13 @@ def integration_suite(binary, env, work, run):
         dump = docker(
             "exec", db, "pg_dump", "-U", "postgres", "-d", "forgia", "--schema=forgia"
         )
-        audit = (dump + docker("logs", db)).encode() + result.stdout + result.stderr
+        log = subprocess.run(
+            ["docker", "logs", db],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            check=True,
+        )
+        audit = dump.encode() + log.stdout + result.stdout + result.stderr
         for key in Path(settings["FORGIA_KEY_DIR"]).glob("*.key"):
             material = key.read_bytes()
             if material in audit or material.hex().encode() in audit:
@@ -240,6 +246,31 @@ def integration_suite(binary, env, work, run):
         path.write_text(settings["FORGIA_MIGRATOR_PASSWORD"])
         migrate = base | {"FORGIA_DB_PASSWORD_FILE": str(path)}
         subprocess.run([binary, "migrate"], env=migrate, check=True)
+        sql(db, "CREATE DATABASE recovery")
+        docker(
+            "exec",
+            "-i",
+            db,
+            "psql",
+            "-Xq",
+            "-U",
+            "postgres",
+            "-d",
+            "recovery",
+            "-v",
+            "ON_ERROR_STOP=1",
+            data=dump,
+        )
+        subprocess.run(
+            [binary, "migrate"],
+            env=migrate | {"FORGIA_MASTER_ROTATE_FROM": "2"},
+            check=True,
+        )
+        subprocess.run(
+            [exe, "-postgres", *args, "-test.run=^TestRestored$"],
+            env=env | settings | {"FORGIA_TEST_RESTORE": "yes"},
+            check=True,
+        )
         lifecycle(binary, "platform", app)
         sql(db, "GRANT USAGE ON SCHEMA org_2 TO forgia_1")
         reject(binary, ["migrate"], migrate, "database")
