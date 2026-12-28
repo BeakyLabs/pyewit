@@ -1,6 +1,7 @@
 """Verify the reports belong to this checkout and cover the required checks."""
 
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -19,7 +20,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.scan import verify_security
 
 
+def reject_credentials(directory):
+    marker = re.compile(rb"tenant-login-[a-f0-9]{64}|obsolete-[a-f0-9-]{36}")
+    for path in directory.rglob("*"):
+        if path.is_file() and marker.search(path.read_bytes()):
+            raise ValueError("credential in report")
+
+
 def check(directory, sha):
+    reject_credentials(directory)
+
     def data(name):
         return json.loads((directory / (name + ".json")).read_text())
 

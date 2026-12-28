@@ -25,7 +25,9 @@ BEGIN
    EXECUTE format('GRANT %%I TO forgia_migrator WITH INHERIT TRUE, SET FALSE',account);
    PERFORM pg_stat_clear_snapshot();
    FOR worker IN SELECT pid FROM pg_stat_activity WHERE usename=account LOOP
-     PERFORM pg_terminate_backend(worker,1500);
+     IF NOT pg_terminate_backend(worker,1500) THEN
+       RAISE EXCEPTION 'could not confirm termination';
+     END IF;
    END LOOP;
  END IF;
 END

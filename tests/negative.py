@@ -13,7 +13,7 @@ import git_lab
 from diagnostics import capture
 from metrics import within_limit
 
-from reports import check
+from reports import check, reject_credentials
 
 
 def command(root, *args, stdin=None, fail=False, case="negative"):
@@ -211,6 +211,15 @@ def defects(root):
     if hits >= total:
         raise RuntimeError("uncovered branch not detected")
     file.unlink()
+    record = root / "reports" / "synthetic.log"
+    record.write_text("tenant-login-" + "0" * 64)
+    try:
+        reject_credentials(root / "reports")
+    except ValueError:
+        pass
+    else:
+        raise RuntimeError("credential in report undetected")
+    record.unlink()
     try:
         check(root, "missing")
     except FileNotFoundError:

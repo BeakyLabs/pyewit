@@ -150,9 +150,10 @@ func publish(conn *sql.Conn, global, tenant []string) error {
 }
 
 func (m master) migrateOne(ctx context.Context, s session, id int64, scripts []string) error {
+	var box []byte
 	var unfinished, reissue bool
 	var generation int64
-	if err := s.QueryRowContext(ctx, "SELECT isolating,reissue,generation FROM forgia.organizations WHERE id=$1", id).Scan(&unfinished, &reissue, &generation); err != nil {
+	if err := s.QueryRowContext(ctx, "SELECT isolating,reissue,generation,sealed FROM forgia.organizations WHERE id=$1", id).Scan(&unfinished, &reissue, &generation, &box); err != nil {
 		return errDatabase
 	}
 	if unfinished {
@@ -160,17 +161,24 @@ func (m master) migrateOne(ctx context.Context, s session, id int64, scripts []s
 			return errDatabase
 		}
 	}
-	if reissue {
+	if generation == 0 || reissue {
+		if err := m.replace(ctx, s, id, generation); err != nil {
+			return errDatabase
+		}
+	} else if _, err := m.decrypt(id, generation, box); err != nil {
+		fmt.Fprintln(os.Stderr, "organization credential unavailable", id)
+		return isolate(ctx, s, id)
+	}
+	return applySchema(ctx, s, id, scripts)
+}
+
+func (m master) replace(ctx context.Context, s session, id, generation int64) error {
+	if generation > 0 {
 		if err := isolate(ctx, s, id); err != nil {
 			return errDatabase
 		}
 	}
-	if generation == 0 || reissue {
-		if err := m.issue(ctx, s, id, generation); err != nil {
-			return errDatabase
-		}
-	}
-	return applySchema(ctx, s, id, scripts)
+	return m.issue(ctx, s, id, generation)
 }
 
 func applySchema(ctx context.Context, s session, id int64, scripts []string) error {

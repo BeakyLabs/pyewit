@@ -129,10 +129,12 @@ func (l *lab) isolation() {
 	l.driftA(true)
 	// Race new physical logins against the fence, without reusing pooled sessions.
 	a.SetMaxIdleConns(0)
+	started := make(chan error, 1)
 	stop := make(chan struct{})
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
+		started <- a.PingContext(ctx)
 		for {
 			select {
 			case <-stop:
@@ -144,6 +146,7 @@ func (l *lab) isolation() {
 			}
 		}
 	}()
+	must(t, <-started)
 	err := l.migrate(globalScripts, organizationScripts)
 	close(stop)
 	<-done

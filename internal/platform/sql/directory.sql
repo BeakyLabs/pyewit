@@ -8,7 +8,7 @@ SELECT 1 FROM forgia.installation WHERE compatible
   WHERE isolating OR CASE WHEN state='ready' THEN
    suspended OR envelope IS NULL OR NOT r.rolcanlogin OR r.oid IS NULL OR n.oid IS NULL OR NOT has_schema_privilege(r.oid,n.oid,'USAGE')
     OR NOT EXISTS (SELECT FROM pg_class c WHERE c.relnamespace=n.oid AND c.relname='identity' AND has_table_privilege(r.oid,c.oid,'SELECT'))
-  WHEN state='failed' THEN r.rolcanlogin OR has_schema_privilege(r.oid,n.oid,'USAGE')
+  WHEN state='failed' THEN r.oid IS NULL OR n.oid IS NULL OR r.rolcanlogin OR has_schema_privilege(r.oid,n.oid,'USAGE')
     OR EXISTS (SELECT FROM pg_stat_activity WHERE usename=r.rolname)
     OR EXISTS (SELECT FROM pg_prepared_xacts WHERE owner=r.rolname)
   ELSE r.oid IS NOT NULL OR n.oid IS NOT NULL END
