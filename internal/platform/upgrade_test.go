@@ -10,6 +10,21 @@ import (
 
 var preview = flag.Int("preview", 0, "upgrade a disposable preview at this global version")
 
+// Pin the published ledger independently of the scripts used by the fixtures.
+func TestPreviewHistory(t *testing.T) {
+	sums := checksums(globalScripts)
+	for i, want := range []string{
+		"ea2c301a5e3aaaf569201243482b5940c2ef91972b999cccb9b677f7bae6a79c",
+		"b3bd39c2b745ff3395531f6ce2822d93030e0412f61ccdddae3e53803e826741",
+		"251960596675292eceea51f39a23b15ee248816475bfc6f9717b723226279b67",
+		"65db78a1e2a96f8ce352a1606a4980390212ba0a14dbbd8dd3eb90cbbc4f58e9",
+	} {
+		if sums[i] != want {
+			t.Fatalf("changed global migration %d", i+1)
+		}
+	}
+}
+
 func TestUpgrade(t *testing.T) {
 	if !*integration || *preview == 0 {
 		t.Skip("requires a fresh disposable preview")
@@ -30,6 +45,9 @@ func TestUpgrade(t *testing.T) {
 	 AND has_table_privilege(oid,'org_1.identity','SELECT') AND NOT has_schema_privilege(oid,'org_1','USAGE')`, 1)
 	switch *preview {
 	case 2:
+		l.checkpoint(2)
+		expect(t, l.admin, "SELECT count(*) FROM forgia.organizations WHERE id IN (1,5) AND suspended AND generation=0", 2)
+		denied(t, old.Ping())
 		l.interruptAtSecond()
 		l.held()
 	case 3:
@@ -91,15 +109,22 @@ func (l *lab) converted() {
 	l.available(1)
 	l.available(2)
 	denied(t, check(l.app))
-	t.Run("checkpoint", func(t *testing.T) {
-		t.Setenv("FORGIA_KEY_DIR", "")
-		denied(t, l.migrate(globalScripts, organizationScripts))
-		expect(t, l.admin, `SELECT count(*) FROM forgia.organizations JOIN pg_roles ON rolname='forgia_'||id
-		 WHERE suspended AND isolating AND NOT rolcanlogin AND NOT has_schema_privilege(oid,'org_'||id,'USAGE')`, 5)
-	})
+	l.checkpoint(5)
 	l.success()
 	l.held()
 	l.unavailable()
 	expect(t, l.app, "SELECT count(*) FROM forgia.directory WHERE state='ready'", 0)
 	run(t, l.admin, "UPDATE forgia.organizations SET suspended=false WHERE id IN (2,3,4)")
+}
+
+// Interrupt before key loading, issuance or per-organization recovery.
+func (l *lab) checkpoint(holds int) {
+	l.t.Run("checkpoint", func(t *testing.T) {
+		t.Setenv("FORGIA_KEY_DIR", "")
+		denied(t, l.migrate(globalScripts, organizationScripts))
+		expect(t, l.admin, "SELECT count(*) FROM forgia.installation WHERE compatible", 0)
+		expect(t, l.admin, "SELECT count(*) FROM forgia.organizations WHERE suspended", holds)
+		expect(t, l.admin, `SELECT count(*) FROM forgia.organizations JOIN pg_roles ON rolname='forgia_'||id
+		 WHERE isolating AND NOT rolcanlogin AND NOT has_schema_privilege(oid,'org_'||id,'USAGE')`, 5)
+	})
 }
