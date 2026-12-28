@@ -8,6 +8,7 @@ from contextlib import chdir
 from pathlib import Path
 
 import environment
+import git_lab
 import merge_scan
 import negative
 from diagnostics import capture
@@ -65,6 +66,19 @@ class Diagnostics(unittest.TestCase):
             data = next(Path("reports").glob("failure-*.jsonl")).read_text()
             self.assertEqual(len(data.splitlines()), 4)
             for hidden in (token, marker, tree, "HOME"):
+                self.assertNotIn(hidden, data)
+
+    def test_git_fixture_failure(self):
+        with tempfile.TemporaryDirectory() as output, chdir(output):
+            root = Path(output)
+            git_lab.initialize(root)
+            missing = "refs/heads/synthetic-missing-reference"
+            with self.assertRaises(RuntimeError) as error:
+                git_lab.git(root, "rev-parse", "--verify", missing)
+            data = next(Path("reports").glob("failure-*.jsonl")).read_text()
+            self.assertEqual(json.loads(data), json.loads(str(error.exception)))
+            self.assertEqual(json.loads(data)["tool"], "git")
+            for hidden in (missing, output):
                 self.assertNotIn(hidden, data)
 
     def test_no_failure_output_on_success(self):

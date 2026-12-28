@@ -1,21 +1,8 @@
 """Git boundaries for disposable fixtures. Never mutate the caller's environment."""
 
-import os
-import subprocess
 from pathlib import Path
 
-
-def isolated(env=None):
-    # Also drop numbered -c entries, tracing, identity, templates and future Git
-    # variables. Do not unset them globally: the hook still needs its own index.
-    source = os.environ if env is None else env
-    return {
-        **{k: v for k, v in source.items() if not k.startswith("GIT_")},
-        "GIT_CONFIG_NOSYSTEM": "1",
-        "GIT_CONFIG_GLOBAL": os.devnull,
-        "GIT_ALLOW_PROTOCOL": "file",
-        "GIT_TERMINAL_PROMPT": "0",
-    }
+from diagnostics import capture, isolated
 
 
 def require(condition):
@@ -24,8 +11,8 @@ def require(condition):
 
 
 def git(root, *args):
-    return subprocess.check_output(
-        ["git", *args], cwd=root, env=isolated(), stderr=subprocess.DEVNULL, text=True
+    return capture(
+        root, ["git", *args], env=isolated(), case="git-fixture", stdout_only=True
     ).strip()
 
 

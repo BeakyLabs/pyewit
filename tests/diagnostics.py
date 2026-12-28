@@ -1,13 +1,12 @@
 """Bounded failure evidence for subprocess probes, independent of temporary trees."""
 
 import json
+import os
 import re
 import secrets
 import subprocess
 import time
 from pathlib import Path
-
-from git_lab import isolated
 
 RUN_ID = secrets.token_hex(8)
 # Never forward raw output, paths, command arguments, environment or stdin.
@@ -77,6 +76,19 @@ TOOLS = {
     "doctor.sh",
     "setup.sh",
 }
+
+
+def isolated(env=None):
+    # Also drop numbered -c entries, tracing, identity, templates and future Git
+    # variables. Do not unset them globally: the hook still needs its own index.
+    source = os.environ if env is None else env
+    return {
+        **{k: v for k, v in source.items() if not k.startswith("GIT_")},
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_ALLOW_PROTOCOL": "file",
+        "GIT_TERMINAL_PROMPT": "0",
+    }
 
 
 def revision(root):

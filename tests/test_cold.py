@@ -1,12 +1,12 @@
 """Exercise the actual selector in a disposable non-shallow Git history."""
 
 import json
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
 import git_lab
+from diagnostics import capture
 
 
 class ColdJob(unittest.TestCase):
@@ -44,9 +44,10 @@ class ColdJob(unittest.TestCase):
         payload, output = work / "event", work / "output"
         payload.write_text(json.dumps(data))
         output.write_text("")
-        subprocess.run(
+        capture(
+            self.root,
             ["python3", "-B", Path("scripts/cold.py").resolve()],
-            cwd=self.root,
+            case="cold",
             env=dict(
                 git_lab.isolated(),
                 GITHUB_EVENT_NAME=event,
@@ -55,8 +56,6 @@ class ColdJob(unittest.TestCase):
                 GITHUB_SHA=tip,
                 COLD_REQUEST=str(manual).lower(),
             ),
-            check=True,
-            stdout=subprocess.PIPE,
         )
         return dict(line.split("=") for line in output.read_text().splitlines())
 
