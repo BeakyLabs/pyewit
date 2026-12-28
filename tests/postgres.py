@@ -162,7 +162,8 @@ def database(external):
                 time.sleep(0.1)
             else:
                 raise RuntimeError("2PC fixture unavailable")
-            yield db, settings
+            with tempfile.TemporaryDirectory() as keys:
+                yield db, settings | {"FORGIA_KEY_DIR": keys}
         finally:
             if external:
                 try:
@@ -201,12 +202,34 @@ def integration_suite(binary, env, work, run):
                 FORGIA_DB_TLS="verify-full", FORGIA_DB_CA=tls["FORGIA_DB_CA_FILE"]
             )
         settings["FORGIA_TEST_SERVER"] = str(binary)
-        subprocess.run(
+        result = subprocess.run(
             [exe, "-postgres", *args, "-test.timeout=120s"],
             env=env | settings,
-            check=True,
+            capture_output=True,
+            check=False,
         )
+        dump = docker(
+            "exec", db, "pg_dump", "-U", "postgres", "-d", "forgia", "--schema=forgia"
+        )
+        audit = (dump + docker("logs", db)).encode() + result.stdout + result.stderr
+        for key in Path(settings["FORGIA_KEY_DIR"]).glob("*.key"):
+            material = key.read_bytes()
+            if material in audit or material.hex().encode() in audit:
+                raise RuntimeError("key exposure")
+        if b"tenant-login-" in audit or b"obsolete-" in audit:
+            raise RuntimeError("clear login exposure")
+        if result.returncode:
+            import re
+
+            for line in (result.stdout + result.stderr).splitlines():
+                match = re.search(rb"([a-z_]+[.]go:[0-9]+):", line)
+                if match:
+                    print(match[1].decode() + ": failed")
+            raise RuntimeError("database integration failed")
+        if b"back up the new version" not in audit:
+            raise RuntimeError("missing backup reminder")
         base = env | {
+            "FORGIA_KEY_DIR": settings["FORGIA_KEY_DIR"],
             "FORGIA_DB_ADDRESS": settings["FORGIA_DB_ADDRESS"],
             "FORGIA_DB_TLS": settings["FORGIA_DB_TLS"],
             "FORGIA_DB_CA": settings.get("FORGIA_DB_CA", ""),

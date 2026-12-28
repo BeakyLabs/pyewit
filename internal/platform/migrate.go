@@ -45,7 +45,10 @@ var fence string
 //go:embed sql/drain.sql
 var drain string
 
-var globalScripts = []string{initial, directory, fencing}
+//go:embed sql/004_credentials.sql
+var vault string
+
+var globalScripts = []string{initial, directory, fencing, vault}
 var organizationScripts = []string{identity, creationTime}
 
 func checksums(scripts []string) pq.StringArray {
@@ -85,7 +88,15 @@ func verify(s session, global, tenant []string) error {
 	if err := s.QueryRowContext(context.Background(), isolation).Scan(&ok); err != nil {
 		return errDatabase
 	}
-	return s.QueryRowContext(context.Background(), compatible, checksums(global), checksums(tenant)).Scan(&ok)
+	ctx := context.Background()
+	if err := s.QueryRowContext(ctx, compatible, checksums(global), checksums(tenant)).Scan(&ok); err != nil {
+		return errDatabase
+	}
+	var m master
+	if err := m.read(ctx, s); err != nil {
+		return errDatabase
+	}
+	return m.load(false)
 }
 
 func check(db *sql.DB) error {
@@ -110,8 +121,12 @@ func upgrade(conn *sql.Conn, global, tenant []string) error {
 	if err := conn.QueryRowContext(ctx, "SELECT array_agg(id ORDER BY id) FROM forgia.organizations WHERE state <> 'pending'").Scan(&ids); err != nil {
 		return errDatabase
 	}
+	m, err := loadMaster(ctx, conn, ids)
+	if err != nil {
+		return errDatabase
+	}
 	for i := 0; i < len(ids); i++ {
-		if err := migrateOne(ctx, conn, ids[i], tenant); err != nil {
+		if err := m.migrateOne(ctx, conn, ids[i], tenant); err != nil {
 			return errDatabase
 		}
 	}
@@ -134,9 +149,10 @@ func publish(conn *sql.Conn, global, tenant []string) error {
 	return tx.Commit()
 }
 
-func migrateOne(ctx context.Context, s session, id int64, scripts []string) error {
-	var unfinished bool
-	if err := s.QueryRowContext(ctx, "SELECT isolating FROM forgia.organizations WHERE id=$1", id).Scan(&unfinished); err != nil {
+func (m master) migrateOne(ctx context.Context, s session, id int64, scripts []string) error {
+	var unfinished, reissue bool
+	var generation int64
+	if err := s.QueryRowContext(ctx, "SELECT isolating,reissue,generation FROM forgia.organizations WHERE id=$1", id).Scan(&unfinished, &reissue, &generation); err != nil {
 		return errDatabase
 	}
 	if unfinished {
@@ -144,6 +160,20 @@ func migrateOne(ctx context.Context, s session, id int64, scripts []string) erro
 			return errDatabase
 		}
 	}
+	if reissue {
+		if err := isolate(ctx, s, id); err != nil {
+			return errDatabase
+		}
+	}
+	if generation == 0 || reissue {
+		if err := m.issue(ctx, s, id, generation); err != nil {
+			return errDatabase
+		}
+	}
+	return applySchema(ctx, s, id, scripts)
+}
+
+func applySchema(ctx context.Context, s session, id int64, scripts []string) error {
 	schema := fmt.Sprintf("org_%d", id)
 	sqlText := fmt.Sprintf(prepare, id) + batch(schema, scripts) + fmt.Sprintf(`
  DO $validate$ BEGIN

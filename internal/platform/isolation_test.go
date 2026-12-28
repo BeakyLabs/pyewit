@@ -230,5 +230,5 @@ func (l *lab) lostConnection() {
 	must(l.t, err)
 	must(l.t, c.Close())
 	denied(l.t, publish(c, globalScripts, organizationScripts))
-	denied(l.t, migrateOne(ctx, c, 1, organizationScripts))
+	denied(l.t, master{}.migrateOne(ctx, c, 1, organizationScripts))
 }

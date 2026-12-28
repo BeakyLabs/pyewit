@@ -31,7 +31,8 @@ func (s *Store) Within(ctx context.Context, authorized, target int64, work func(
 	defer release(slot)
 	cfg := s.endpoint
 	cfg.User = fmt.Sprintf("forgia_%d", target)
-	if err = slot.QueryRowContext(ctx, "SELECT credential FROM forgia.directory WHERE id=$1 AND state='ready'", target).Scan(&cfg.Password); err != nil {
+	cfg.Password, err = login(ctx, slot, target)
+	if err != nil {
 		return errDatabase
 	}
 	tenant := open(cfg)

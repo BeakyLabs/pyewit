@@ -46,7 +46,12 @@ def exercise(directory, extra=None):
         binary = directory / role
         env = settings | (extra or {})
         if role == "platform":
-            reject(binary, ["serve"], env, "FORGIA_DB_PASSWORD")
+            reject(
+                binary,
+                ["serve"],
+                env | {"FORGIA_DB_TLS": "disable"},
+                "FORGIA_DB_PASSWORD",
+            )
             reject(binary, ["migrate"], env, "FORGIA_DB_PASSWORD")
             reject(
                 binary,

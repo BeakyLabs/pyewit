@@ -117,8 +117,8 @@ func (l *lab) success() {
 }
 
 func (l *lab) login(id int) *sql.DB {
-	var secret string
-	must(l.t, l.app.QueryRow("SELECT credential FROM forgia.directory WHERE id=$1", id).Scan(&secret))
+	secret, err := login(context.Background(), l.app, int64(id))
+	must(l.t, err)
 	return connect(l.t, l.cfg, fmt.Sprint("forgia_", id), secret)
 }
 
@@ -132,7 +132,7 @@ func (l *lab) initialize() {
 	run(t, l.admin, "SET ROLE forgia_migrator;"+bootstrap+batch("forgia", globalScripts[:1])+"RESET ROLE")
 	expect(t, l.admin, "SELECT count(*) FROM forgia.organizations", 0)
 	run(t, l.provision, "INSERT INTO forgia.organizations(id) VALUES(1),(2),(3); SELECT forgia.activate(1)")
-	must(t, l.migrate(globalScripts, organizationScripts[:1]))
+	l.legacy()
 	expect(t, l.admin, "SELECT count(*) FROM org_1.history", 1)
 	denied(t, check(l.app))
 	run(t, l.provision, "SELECT forgia.activate(1); SELECT forgia.activate(2)")
@@ -144,7 +144,7 @@ func (l *lab) initialize() {
 	must(t, <-done)
 	l.success()
 	expect(t, l.admin, "SELECT count(*) FROM org_1.history", 2)
-	expect(t, l.admin, "SELECT count(*) FROM forgia.organizations WHERE state='pending' AND id=3 AND secret IS NULL AND to_regnamespace('org_3') IS NULL AND to_regrole('forgia_3') IS NULL", 1)
+	expect(t, l.admin, "SELECT count(*) FROM forgia.organizations WHERE state='pending' AND id=3 AND sealed IS NULL AND to_regnamespace('org_3') IS NULL AND to_regrole('forgia_3') IS NULL", 1)
 	expect(t, l.app, "SELECT count(*) FROM forgia.directory WHERE state='ready'", 2)
 }
 
@@ -178,7 +178,7 @@ func (l *lab) unsafeGrants() {
 		{"GRANT SELECT(id) ON org_1.records TO forgia_2", "REVOKE SELECT(id) ON org_1.records FROM forgia_2"},
 		{"GRANT pg_read_all_data TO forgia_1", "REVOKE pg_read_all_data FROM forgia_1"},
 		{"GRANT UPDATE ON org_1.identity TO forgia_1", "REVOKE UPDATE ON org_1.identity FROM forgia_1"},
-		{"GRANT INSERT(secret) ON forgia.organizations TO forgia_provision", "REVOKE INSERT(secret) ON forgia.organizations FROM forgia_provision"},
+		{"GRANT INSERT(sealed) ON forgia.organizations TO forgia_provision", "REVOKE INSERT(sealed) ON forgia.organizations FROM forgia_provision"},
 		{"GRANT TEMP ON DATABASE forgia TO PUBLIC", "REVOKE TEMP ON DATABASE forgia FROM PUBLIC"},
 		{"ALTER DEFAULT PRIVILEGES FOR ROLE forgia_migrator GRANT SELECT ON TABLES TO PUBLIC", "ALTER DEFAULT PRIVILEGES FOR ROLE forgia_migrator REVOKE SELECT ON TABLES FROM PUBLIC"},
 	} {
@@ -260,6 +260,7 @@ func TestPostgreSQL(t *testing.T) {
 	l.disconnect()
 	l.isolation()
 	l.drift()
+	l.secrets()
 	l.interrupt()
 	l.faults()
 	if *scale {
@@ -286,7 +287,7 @@ func (l *lab) drift() {
 	a := l.login(1)
 	run(t, l.admin, "UPDATE org_1.history SET checksum='fault' WHERE version=2")
 	l.success()
-	expect(t, l.app, "SELECT count(*) FROM forgia.directory WHERE id=1 AND state='failed' AND credential IS NULL", 1)
+	expect(t, l.app, "SELECT count(*) FROM forgia.directory WHERE id=1 AND state='failed' AND envelope IS NULL", 1)
 	denied(t, a.Ping())
 	denied(t, l.store.Within(context.Background(), 1, 1, nil))
 	must(t, l.store.Within(context.Background(), 2, 2, func(tx *sql.Tx) error {

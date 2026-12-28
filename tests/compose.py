@@ -158,6 +158,18 @@ def verify(package, directory, values, external=None):
             )
             require(service["image"] == expected, "image mismatch")
     if "platform" in services:
+        for name, service in services.items():
+            mounts = [
+                v for v in service.get("volumes", []) if v["target"] == "/run/keys"
+            ]
+            if name in ("platform", MIGRATOR):
+                require(
+                    len(mounts) == 1
+                    and bool(mounts[0].get("read_only")) == (name == "platform"),
+                    "key boundary",
+                )
+            else:
+                require(not mounts, "unrelated key mount")
         key = (
             "FORGIA_POSTGRES_PASSWORD"
             if "postgres" in services
@@ -251,6 +263,8 @@ def verify(package, directory, values, external=None):
         print(package, "OK", flush=True)
     finally:
         compose("down", "--volumes")
+        if "platform" in services:
+            reclaim(values["FORGIA_KEY_DIR"])
         if "postgres" in services:
             reclaim(values["FORGIA_POSTGRES_DIR"])
 
@@ -302,10 +316,26 @@ if __name__ == "__main__":
             "FORGIA_RUNNER_DATA": "/test/runner",
             "FORGIA_SANDBOX_ROOT": "/test/sandboxes",
         }
-        for variant in PACKAGES:
+        for variant, roles in PACKAGES.items():
             folder = Path(temp) / variant
             folder.mkdir()
             values = config | {"FORGIA_POSTGRES_DIR": str(folder / "data")}
+            if "platform" in roles:
+                keys = folder / "keys"
+                keys.mkdir(mode=0o700)
+                docker(
+                    "run",
+                    "--rm",
+                    "--network",
+                    "none",
+                    "--mount",
+                    f"type=bind,src={keys},dst=/keys",
+                    IMAGE,
+                    "chown",
+                    "65532:65532",
+                    "/keys",
+                )
+                values["FORGIA_KEY_DIR"] = str(keys)
             if variant == "platform-external-db":
                 with database(True) as (db, settings):
                     env = {

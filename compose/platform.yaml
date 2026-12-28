@@ -6,11 +6,13 @@ services:
     security_opt: ["no-new-privileges:true"]
     command: [serve]
     environment:
+      FORGIA_KEY_DIR: /run/keys
       FORGIA_DB_ADDRESS: postgres:5432
       FORGIA_DB_TLS: disable
       FORGIA_DB_PASSWORD_FILE: /run/db/password
     group_add: ["999"]
     volumes:
+      - ${FORGIA_KEY_DIR:-/opt/forgia/keys}:/run/keys:ro
       - ${FORGIA_POSTGRES_DIR:-/opt/forgia/postgres}/app:/run/db:ro
     networks: [default, database]
     depends_on:
@@ -23,11 +25,14 @@ services:
     security_opt: ["no-new-privileges:true"]
     command: [migrate]
     environment:
+      FORGIA_KEY_DIR: /run/keys
+      FORGIA_MASTER_ROTATE_FROM: ${FORGIA_MASTER_ROTATE_FROM:-}
       FORGIA_DB_ADDRESS: postgres:5432
       FORGIA_DB_TLS: disable
       FORGIA_DB_PASSWORD_FILE: /run/db/password
     group_add: ["999"]
     volumes:
+      - ${FORGIA_KEY_DIR:-/opt/forgia/keys}:/run/keys:rw
       - ${FORGIA_POSTGRES_DIR:-/opt/forgia/postgres}/migrator:/run/db:ro
     networks: [database]
     depends_on:
