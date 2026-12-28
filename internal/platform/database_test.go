@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -43,7 +44,17 @@ func connect(t *testing.T, cfg pq.Config, user, secret string) *sql.DB {
 	cfg.User = user
 	cfg.Password = secret
 	db := open(cfg)
-	t.Cleanup(func() { must(t, db.Close()) })
+	t.Cleanup(func() {
+		err := db.Close()
+		// The migration deliberately disconnects tenant backends. TLS can report
+		// the peer's close when pq sends Terminate on a still-idle socket.
+		if user == "forgia_1" || user == "forgia_2" {
+			if errors.Is(err, syscall.EPIPE) || errors.Is(err, syscall.ECONNRESET) {
+				return
+			}
+		}
+		must(t, err)
+	})
 	must(t, db.Ping())
 	return db
 }
