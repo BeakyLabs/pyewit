@@ -5,6 +5,7 @@ import secrets
 import tempfile
 from pathlib import Path
 
+import git_lab
 from negative import command
 
 DIAGNOSTICS = "tests/unit/diagnostics.test.mjs"
@@ -157,16 +158,7 @@ def check_ref_coverage(root, existing):
     print("history detects branch, tag, second-parent and merge probes")
 
     shallow = root.parent / "shallow"
-    command(
-        root,
-        "git",
-        "clone",
-        "--quiet",
-        "--no-local",
-        "--depth=1",
-        str(root),
-        str(shallow),
-    )
+    git_lab.clone(root, shallow, "--depth=1")
     message = command(shallow, "scripts/secrets.sh", "history", fail=True)
     if "shallow" not in message or (shallow / "reports/gitleaks-history.json").exists():
         raise RuntimeError("expected rejection before scanning the shallow clone")
@@ -175,13 +167,13 @@ def check_ref_coverage(root, existing):
 
 def verify(root):
     source = Path.cwd()
-    if git(source, "rev-parse", "--is-shallow-repository") != "false":
+    if git_lab.git(source, "rev-parse", "--is-shallow-repository") != "false":
         raise RuntimeError("full history required")
-    command(source, "git", "clone", "--quiet", "--no-local", str(source), str(root))
+    git_lab.clone(source, root)
     # Also include local tags and remote-tracking refs that a normal clone can omit.
     git(root, "fetch", "--quiet", "--no-tags", "origin", "refs/*:refs/probe/*")
     if set(git(root, "rev-list", "--all").splitlines()) != set(
-        git(source, "rev-list", "--all").splitlines()
+        git_lab.git(source, "rev-list", "--all").splitlines()
     ):
         raise RuntimeError("incomplete clone")
     git(root, "config", "user.name", "Local scanner fixture")

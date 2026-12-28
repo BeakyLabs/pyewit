@@ -63,8 +63,10 @@ def go_messages():
 
 def security_fixture(directory):
     tracked = subprocess.check_output(
-        ["git", "ls-files", "--", "*.go", "*.py"], text=True
-    ).splitlines()
+        ["git", "ls-files", "-z", "--", "*.go", "*.py"], text=True
+    ).split("\0")[:-1]
+    if not tracked:
+        raise ValueError("security fixture requires tracked Go or Python files")
     reports = {
         "osv-module": (1, json.dumps(source([package("LOW")]))),
         "govulncheck-source": (0, "\n".join(map(json.dumps, go_messages()))),
@@ -177,6 +179,13 @@ class Quality(unittest.TestCase):
                 self.assertRaises((ValueError, TypeError, KeyError)),
             ):
                 evaluate("osv", code, json.dumps(data))
+
+    def test_empty_security_index(self):
+        with (
+            patch("subprocess.check_output", return_value=""),
+            self.assertRaisesRegex(ValueError, "requires tracked"),
+        ):
+            security_fixture(None)
 
     def test_original_security_reports(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -9,6 +9,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from git_lab import isolated
 from process import exercise
 
 REPORTS = Path("reports")
@@ -18,6 +19,8 @@ METRICS = ("lines", "functions", "branches", "statements")
 def run(*args, **opts):
     # Direct report inspection can start outside the environment of quality.sh.
     # Load the same offline tools before entering an instrumented source copy.
+    if "cwd" in opts and Path(opts["cwd"]).resolve() != Path.cwd():
+        opts["env"] = isolated(opts.get("env"))
     if args[0] == "go" and not shutil.which("go"):
         args = (
             "/bin/sh",

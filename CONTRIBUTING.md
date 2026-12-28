@@ -48,6 +48,12 @@ python3 -B tests/environment.py
 
 Run the environment test as an unprivileged user after committing. It copies the verified bundle to a temporary home, uses a complete standalone clone of HEAD, exercises both hooks and pushes only to a temporary local bare repository. Use `--cold` for an explicit fresh installation with downloads. The full preflight also requires a trusted local Docker daemon and Compose v2.24+. If the previous development ref is missing, supply its verified commit as the last argument to `intermediate` or `preflight`.
 
+### Git fixture isolation
+
+Git exports repository locations to hooks. In a linked worktree, changing the child process directory alone can leave Git pointing at the calling worktree. Use `tests/git_lab.py` for disposable repositories, including setup and indirect subprocesses. Clear inherited Git settings only for those children, verify the expected root, administration paths, index and file-only destination before writes, and leave the calling hook's own checks in their original context.
+
+The environment test runs real pushes from a standalone clone and a linked worktree. Each must reject the same tip twice at the policy stage and accept it after the deliberate error is removed. It checks both worktrees, identity, configuration, local refs, hooks, logical index, files, remote and expected tracking updates. A stdin-only invocation of the hook cannot cover the exported Git environment.
+
 ## Checks
 
 - Before commit, `quick` checks staged contents with Gitleaks and runs whitespace, gofmt, module tidiness, vet, golangci-lint including dupl and unused code, Ruff, workflow lint and duplication gates. Keep source and index consistent.

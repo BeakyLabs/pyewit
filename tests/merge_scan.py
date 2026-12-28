@@ -6,6 +6,7 @@ import tempfile
 from functools import partial
 from pathlib import Path
 
+import git_lab
 from history import git
 from history import scan as history_scan
 from negative import command
@@ -62,7 +63,7 @@ def ranges(root):
             )
         else:
             shutil.copy(source, root)
-    git(root, "init", "-q")
+    git_lab.initialize(root)
     git(root, "config", "user.name", "Local range probe")
     git(root, "config", "user.email", "fixture@example.invalid")
     git(root, "add", ".")
@@ -107,7 +108,7 @@ def ranges(root):
 
 def clean_preflight(root):
     """Run the full positive path once, outside the regular negative suite."""
-    command(Path.cwd(), "git", "clone", "-q", "--no-local", str(Path.cwd()), str(root))
+    git_lab.clone(Path.cwd(), root)
     git(root, "config", "user.name", "Local range probe")
     git(root, "config", "user.email", "fixture@example.invalid")
     base = git(root, "rev-parse", "HEAD")

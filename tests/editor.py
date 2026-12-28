@@ -10,6 +10,7 @@ import tempfile
 import time
 from pathlib import Path
 
+import git_lab
 from diagnostics import capture
 from environment import require
 
@@ -19,7 +20,9 @@ BASE = "origin/develop/0.2.0"
 
 
 def run(root, *args):
-    return capture(root, args, case="editor", stdout_only=True).strip()
+    return capture(
+        root, args, case="editor", env=git_lab.isolated(), stdout_only=True
+    ).strip()
 
 
 def git(root, *args):
@@ -28,18 +31,7 @@ def git(root, *args):
 
 def destination(repo):
     remote = repo.parent / "remote.git"
-    require(remote.is_dir() and not remote.is_symlink(), "missing test remote")
-    require(git(repo, "remote") == "origin", "unexpected remotes")
-    for args in ((), ("--push",)):
-        require(
-            git(repo, "remote", "get-url", *args, "--all", "origin") == str(remote),
-            "unsafe remote",
-        )
-    require(
-        git(remote, "rev-parse", "--is-bare-repository") == "true"
-        and not git(remote, "remote"),
-        "unexpected destination",
-    )
+    git_lab.destination(repo, remote)
     require(git(repo, "branch", "--show-current") == BRANCH, "unexpected branch")
     return remote
 
@@ -54,25 +46,14 @@ def stage(repo, n):
 
 def prepare(client):
     source = Path.cwd()
-    kind = git(source, "rev-parse", "--show-object-format")
-    base = git(source, "rev-parse", "--verify", BASE + "^{commit}")
-    tip = git(source, "rev-parse", "HEAD")
     parent = Path.home() / ".cache/forgia"
     parent.mkdir(parents=True, exist_ok=True)
     root = Path(tempfile.mkdtemp(prefix="editor-", dir=parent)).resolve()
     remote = root / "remote.git"
     repo = root / "workspace"
-    git(root, "init", "-q", "--bare", "--object-format=" + kind, str(remote))
-    git(
-        remote,
-        "fetch",
-        "-q",
-        "--no-tags",
-        str(source),
-        tip + ":refs/heads/source",
-        base + ":refs/heads/develop/0.2.0",
-    )
-    git(root, "clone", "-q", "--no-local", "-b", "source", str(remote), str(repo))
+    _, tip, base = git_lab.seed(source, root)
+    git_lab.clone(remote, repo, "-b", "source")
+    git_lab.destination(repo, remote)
     git(repo, "switch", "--no-track", "-qc", BRANCH)
     git(repo, "config", "user.name", "Editor test")
     git(repo, "config", "user.email", "editor@example.invalid")
@@ -281,6 +262,7 @@ def simulate():
             capture(
                 repo,
                 args,
+                env=git_lab.isolated(),
                 case="editor",
                 fail=step == 4,
                 expected="cannot use true" if step == 4 else None,

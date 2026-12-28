@@ -8,6 +8,8 @@ import shutil
 import tempfile
 from pathlib import Path
 
+import git_lab
+import hook_boundary
 from diagnostics import capture
 
 
@@ -21,7 +23,7 @@ def command(cwd, home, *args, failure=None, path="/usr/bin:/bin"):
         cwd,
         args,
         case="environment",
-        env={"HOME": str(home), "PATH": path},
+        env=git_lab.isolated({"HOME": str(home), "PATH": path}),
         fail=failure is not None,
         expected=failure,
     ).strip()
@@ -115,9 +117,11 @@ def exercise_git(repo, remote, run):
 
 def worktrees(root, repo, home, run, prefix):
     other = root / "legacy"
+    git_lab.fresh(other)
     run("git", "worktree", "add", "-q", "--detach", str(other), "origin/develop/0.2.0")
 
     def legacy(*args, **kwargs):
+        git_lab.verify(other, shared=repo)
         return command(other, home, *args, **kwargs)
 
     legacy("git", "config", "--worktree", "core.hooksPath", ".custom")
@@ -172,36 +176,12 @@ def verify(root, cold):
     remote = root / "remote.git"
     repo = root / "standalone"
 
-    def source_git(*args):
-        return command(source, home, "git", *args)
-
-    kind = source_git("rev-parse", "--show-object-format")
-    source_git("init", "-q", "--bare", "--object-format=" + kind, str(remote))
-    base = source_git("rev-parse", "origin/develop/0.2.0")
-    command(
-        remote,
-        home,
-        "git",
-        "fetch",
-        "-q",
-        str(source),
-        "HEAD:refs/heads/source",
-        f"{base}:refs/heads/develop/0.2.0",
-    )
-    command(
-        root,
-        home,
-        "git",
-        "clone",
-        "-q",
-        "--no-local",
-        "-b",
-        "source",
-        str(remote),
-        str(repo),
-    )
+    kind, _, _ = git_lab.seed(source, root)
+    git_lab.clone(remote, repo, "-b", "source")
+    git_lab.destination(repo, remote)
 
     def run(*args, **kwargs):
+        git_lab.destination(repo, remote)
         return command(repo, home, *args, **kwargs)
 
     run("git", "switch", "-qc", "fixture")
@@ -255,6 +235,7 @@ def verify(root, cold):
     )
     broken_tools(repo, run, prefix)
     exercise_git(repo, remote, run)
+    hook_boundary.exercise(repo, remote, home)
     worktrees(root, repo, home, run, prefix)
 
 

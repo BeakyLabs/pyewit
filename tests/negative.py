@@ -9,6 +9,7 @@ import threading
 import time
 from pathlib import Path
 
+import git_lab
 from diagnostics import capture
 from metrics import within_limit
 
@@ -16,7 +17,11 @@ from reports import check
 
 
 def command(root, *args, stdin=None, fail=False, case="negative"):
-    return capture(root, args, case=case, stdin=stdin, fail=fail)
+    if args[0] == "git" or (root / ".git").exists():
+        git_lab.verify(root)
+    return capture(
+        root, args, case=case, env=git_lab.isolated(), stdin=stdin, fail=fail
+    )
 
 
 def secrets(root):
@@ -26,7 +31,7 @@ def secrets(root):
             shutil.copytree(name, root / name)
         else:
             shutil.copy(name, root)
-    command(root, "git", "init", "-q")
+    git_lab.initialize(root)
     command(root, "git", "config", "user.name", "Fixture")
     command(root, "git", "config", "user.email", "fixture@example.invalid")
     command(root, "git", "add", ".gitleaks.toml")
@@ -73,7 +78,7 @@ def lint_and_modules(root):
         ".gitignore",
     ):
         shutil.copy(name, root)
-    command(root, "git", "init", "-q")
+    git_lab.initialize(root)
     command(root, "git", "config", "user.name", "Local quality probe")
     command(root, "git", "config", "user.email", "fixture@example.invalid")
     config = root / ".golangci.yml"

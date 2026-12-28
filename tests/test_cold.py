@@ -1,11 +1,12 @@
 """Exercise the actual selector in a disposable non-shallow Git history."""
 
 import json
-import os
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+
+import git_lab
 
 
 class ColdJob(unittest.TestCase):
@@ -13,12 +14,13 @@ class ColdJob(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        self.git("init", "-q")
+        git_lab.initialize(self.root)
         self.git("config", "user.name", "Test")
         self.git("config", "user.email", "test@example.invalid")
 
     def git(self, *args):
-        return subprocess.check_output(["git", *args], cwd=self.root, text=True).strip()
+        git_lab.verify(self.root)
+        return git_lab.git(self.root, *args)
 
     def change(self, name):
         path = self.root / name
@@ -46,7 +48,7 @@ class ColdJob(unittest.TestCase):
             ["python3", "-B", Path("scripts/cold.py").resolve()],
             cwd=self.root,
             env=dict(
-                os.environ,
+                git_lab.isolated(),
                 GITHUB_EVENT_NAME=event,
                 GITHUB_EVENT_PATH=str(payload),
                 GITHUB_OUTPUT=str(output),

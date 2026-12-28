@@ -7,6 +7,8 @@ import subprocess
 import time
 from pathlib import Path
 
+from git_lab import isolated
+
 RUN_ID = secrets.token_hex(8)
 # Never forward raw output, paths, command arguments, environment or stdin.
 # Only known messages can contribute to the excerpt.
@@ -82,6 +84,7 @@ def revision(root):
         result = subprocess.run(
             ["git", "rev-parse", "--verify", "HEAD"],
             cwd=root,
+            env=isolated(),
             capture_output=True,
             timeout=5,
             check=False,

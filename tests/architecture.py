@@ -5,13 +5,18 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from git_lab import isolated
+
 MODULE = "github.com/FucinaLabs/forgIA"
 ROLES = ("platform", "gateway", "runner", "sandboxmanager")
 
 
 def check(root):
     def go(*args):
-        return subprocess.check_output(["go", *args], cwd=root, text=True).strip()
+        env = None if root == Path.cwd() else isolated()
+        return subprocess.check_output(
+            ["go", *args], cwd=root, env=env, text=True
+        ).strip()
 
     if go("list", "-m") != MODULE or list(root.rglob("go.mod")) != [root / "go.mod"]:
         raise ValueError("one module required")
