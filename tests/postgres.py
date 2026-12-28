@@ -105,6 +105,9 @@ def database(external):
                     "-e",
                     "POSTGRES_DB=forgia",
                     IMAGE,
+                    "postgres",
+                    "-c",
+                    "max_prepared_transactions=8",
                     env=env | {"POSTGRES_PASSWORD": password},
                 )
             else:
@@ -147,8 +150,9 @@ def database(external):
                 settings[f"FORGIA_{role.upper()}_PASSWORD"] = secret
             (net,) = inspect(db)["NetworkSettings"]["Networks"].values()
             settings["FORGIA_DB_ADDRESS"] = net["IPAddress"] + ":5432"
-            sql(db, "ALTER SYSTEM SET max_prepared_transactions=8")
-            docker("restart", db)
+            if not external:
+                sql(db, "ALTER SYSTEM SET max_prepared_transactions=8")
+                docker("restart", db)
             for _ in range(90):
                 try:
                     if sql(db, "SHOW max_prepared_transactions") == "8":

@@ -189,6 +189,7 @@ func (l *lab) uncertain() {
 	l.driftA(false)
 	l.success()
 	l.interruptedDrain()
+	l.lostConnection()
 }
 
 func (l *lab) interruptedDrain() {
@@ -219,4 +220,15 @@ func (l *lab) interruptedDrain() {
 	run(t, l.admin, "DROP TRIGGER pause ON forgia.organizations; DROP FUNCTION forgia.pause_confirmation()")
 	l.driftA(false)
 	l.success()
+}
+
+// The publication transaction and organization lookup must fail closed even
+// when their reserved connection has already been lost.
+func (l *lab) lostConnection() {
+	ctx := context.Background()
+	c, err := l.app.Conn(ctx)
+	must(l.t, err)
+	must(l.t, c.Close())
+	denied(l.t, publish(c, globalScripts, organizationScripts))
+	denied(l.t, migrateOne(ctx, c, 1, organizationScripts))
 }
