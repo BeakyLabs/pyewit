@@ -165,9 +165,13 @@ func (m master) migrateOne(ctx context.Context, s session, id int64, scripts []s
 		if err := m.replace(ctx, s, id, generation); err != nil {
 			return errDatabase
 		}
-	} else if _, err := m.decrypt(id, generation, box); err != nil {
-		fmt.Fprintln(os.Stderr, "organization credential unavailable", id)
-		return isolate(ctx, s, id)
+	} else {
+		// A history repair alone cannot authorize an unreadable credential.
+		_, err := m.decrypt(id, generation, box)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "organization credential unavailable", id)
+			return isolate(ctx, s, id)
+		}
 	}
 	return applySchema(ctx, s, id, scripts)
 }
