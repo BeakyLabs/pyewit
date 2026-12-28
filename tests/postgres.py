@@ -176,8 +176,6 @@ def database(external):
 
 
 def integration_suite(binary, env, work, run):
-    from process import lifecycle, reject
-
     instrumented = "OBSERVED" in env
     exe = work / "postgres-test"
     options = [] if instrumented else ["-cover", "-covermode=set"]
@@ -193,6 +191,14 @@ def integration_suite(binary, env, work, run):
         "./internal/platform",
         cwd=work if instrumented else Path.cwd(),
     )
+    for version in (2, 3, 4, 0):
+        test_cluster(binary, env, work, exe, args, version)
+
+
+def test_cluster(binary, env, work, exe, args, version):
+    from process import lifecycle, reject
+
+    instrumented = "OBSERVED" in env
     with database(instrumented) as (db, settings):
         if instrumented:
             from compose import external_tls
@@ -202,8 +208,9 @@ def integration_suite(binary, env, work, run):
                 FORGIA_DB_TLS="verify-full", FORGIA_DB_CA=tls["FORGIA_DB_CA_FILE"]
             )
         settings["FORGIA_TEST_SERVER"] = str(binary)
+        preview = ["-test.run=^TestUpgrade$", f"-preview={version}"] if version else []
         result = subprocess.run(
-            [exe, "-postgres", *args, "-test.timeout=120s"],
+            [exe, "-postgres", *args, *preview, "-test.timeout=120s"],
             env=env | settings,
             capture_output=True,
             check=False,
@@ -234,6 +241,8 @@ def integration_suite(binary, env, work, run):
             raise RuntimeError("database integration failed")
         if b"back up the new version" not in audit:
             raise RuntimeError("missing backup reminder")
+        if version:
+            return
         base = env | {
             "FORGIA_KEY_DIR": settings["FORGIA_KEY_DIR"],
             "FORGIA_DB_ADDRESS": settings["FORGIA_DB_ADDRESS"],

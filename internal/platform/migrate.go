@@ -48,7 +48,13 @@ var drain string
 //go:embed sql/004_credentials.sql
 var vault string
 
-var globalScripts = []string{initial, directory, fencing, vault}
+//go:embed sql/before_credentials.sql
+var beforeCredentials string
+
+//go:embed sql/005_holds.sql
+var holds string
+
+var globalScripts = []string{initial, directory, fencing, vault, holds}
 var organizationScripts = []string{identity, creationTime}
 
 func checksums(scripts []string) pq.StringArray {
@@ -64,15 +70,21 @@ func checksums(scripts []string) pq.StringArray {
 func batch(schema string, scripts []string) string {
 	sums := checksums(scripts)
 	var b strings.Builder
-	fmt.Fprintf(&b, "SET LOCAL search_path=%s,pg_catalog; DO $migrate$ BEGIN\n", schema)
+	fmt.Fprintf(&b, "SET LOCAL search_path=%s,pg_catalog; DO $migrate$ DECLARE legacy_holds bigint[]; legacy_resume bigint[]; BEGIN\n", schema)
 	for i := 0; i < len(scripts); i++ {
+		script := scripts[i]
+		// Capture permissions only when applying 004. Its original bytes and
+		// ledger entry must remain valid for installations already at 004.
+		if script == vault {
+			script = beforeCredentials + script
+		}
 		fmt.Fprintf(&b, `IF (SELECT count(*) FROM history) < %[1]d THEN
  %[2]s
  INSERT INTO history VALUES(%[1]d,'%[3]s');
  ELSIF NOT EXISTS(SELECT FROM history WHERE version=%[1]d AND checksum='%[3]s') THEN
  RAISE EXCEPTION 'incompatible migration';
  END IF;
-`, i+1, scripts[i], sums[i])
+`, i+1, script, sums[i])
 	}
 	fmt.Fprintf(&b, "IF (SELECT count(*) FROM history) <> %d THEN RAISE EXCEPTION 'missing migration'; END IF; END $migrate$;", len(scripts))
 	return b.String()

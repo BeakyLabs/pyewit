@@ -80,6 +80,15 @@ For a single login, use a protected administrator session. Substitute the verifi
 
 Upgrading a legacy preview disables and invalidates stored plaintext login passwords before replacement, including failed organizations. It never encrypts the old value for reuse. Historical dumps, physical pages, WAL and logs can still contain the old values. Protect previous copies and repeat the upgrade offline on any restoration.
 
+### Preview access review
+
+Before upgrading, check `SELECT version FROM forgia.history ORDER BY version` in the maintenance window. Keep an independent record of authorized access and suspensions.
+
+- Through version 003 the migrator records missing schema USAGE on a ready organization before invalidating logins. A failed organization with USAGE already revoked by isolation can retry after repair. Inconsistent privileges trigger a hold. An independent administrative NOLOGIN still requires an authorized role change.
+- If 004 was already committed without 005, prior schema revocations cannot be reconstructed, even for ready organizations. Migration 005 suspends **all existing ready and failed organizations** once, including interrupted conversions. Pending reservations stay pending. Plan for an administrator to reconcile each login before serving.
+
+Verify `SELECT id,state,isolating,suspended,reactivate FROM forgia.organizations ORDER BY id`. Wait for confirmed isolation. Keep uncertain entries suspended. For each independently approved ID, follow the single-login recovery above, then verify access with the application. Review any access that occurred before the upgrade separately. Repeating migration or rotating a credential does not clear a hold.
+
 ### Failure boundary
 
 Both installations require the original bootstrap privileges, including CREATEROLE and administration of the generated roles for the migrator. Avoid role memberships, shared roles and proxy logins. No superuser or general signaling grant is required for either Platform process. The migrator serializes upgrades on a reserved session. Its durable global checkpoint denies new application checkouts. On failure it commits NOLOGIN and schema revocation with `isolating=true`. Transactions can still finish **before** isolation is confirmed.

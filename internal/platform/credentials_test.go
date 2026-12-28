@@ -3,6 +3,7 @@ package platform
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -10,26 +11,37 @@ import (
 
 // Reconstruct only the old test boundary. The original owner created the
 // login and retained a reusable plaintext value in the directory.
-func (l *lab) legacy() {
-	t := l.t
-	run(t, l.admin, `SET ROLE forgia_migrator;`+batch("forgia", globalScripts[:2])+`
+func (l *lab) seedLogin(id int, scripts []string) {
+	run(l.t, l.admin, fmt.Sprintf(`SET ROLE forgia_migrator;
  DO $old$
  DECLARE pw text:='obsolete-'||gen_random_uuid();
  BEGIN
- EXECUTE format('CREATE ROLE forgia_1 LOGIN NOINHERIT PASSWORD %L',pw);
- UPDATE forgia.organizations SET state='ready',secret=pw WHERE id=1;
+ EXECUTE format('CREATE ROLE forgia_%[1]d LOGIN NOINHERIT PASSWORD %%L',pw);
+ UPDATE forgia.organizations SET state='ready',secret=pw WHERE id=%[1]d;
  END $old$;
- GRANT CONNECT ON DATABASE forgia TO forgia_1;
- CREATE SCHEMA org_1;
- CREATE TABLE org_1.history(version int PRIMARY KEY,checksum text NOT NULL);
- GRANT USAGE ON SCHEMA org_1 TO forgia_1;`+batch("org_1", organizationScripts[:1])+`
- GRANT SELECT ON org_1.identity TO forgia_1;
+ GRANT CONNECT ON DATABASE forgia TO forgia_%[1]d;
+ CREATE SCHEMA org_%[1]d;
+ CREATE TABLE org_%[1]d.history(version int PRIMARY KEY,checksum text NOT NULL);
+ GRANT USAGE ON SCHEMA org_%[1]d TO forgia_%[1]d;`, id)+batch(fmt.Sprint("org_", id), scripts)+fmt.Sprintf(`
+ GRANT SELECT ON identity TO forgia_%d;
  UPDATE forgia.installation SET compatible=true;
- RESET ROLE`)
+ RESET ROLE`, id))
+}
+
+func (l *lab) oldLogin() *sql.DB {
+	t := l.t
 	var pw string
 	must(t, l.app.QueryRow("SELECT credential FROM forgia.directory WHERE id=1").Scan(&pw))
 	old := connect(t, l.cfg, "forgia_1", pw)
 	old.SetMaxIdleConns(0)
+	return old
+}
+
+func (l *lab) legacy() {
+	t := l.t
+	run(t, l.admin, "SET ROLE forgia_migrator;"+batch("forgia", globalScripts[:2])+"RESET ROLE")
+	l.seedLogin(1, organizationScripts[:1])
+	old := l.oldLogin()
 	run(t, l.admin, "SET ROLE forgia_migrator;"+batch("forgia", globalScripts)+"ALTER TABLE forgia.installation ADD CONSTRAINT no_marker CHECK(key_check IS NULL); RESET ROLE")
 	denied(t, l.migrate(globalScripts, organizationScripts[:1]))
 	denied(t, old.Ping())

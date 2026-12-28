@@ -303,8 +303,17 @@ func (l *lab) drift() {
 
 func (l *lab) interrupt() {
 	t := l.t
-	// Hold the second schema's ledger until the first is committed.
 	run(t, l.admin, "ALTER TABLE org_1.identity DROP COLUMN created_at; ALTER TABLE org_2.identity DROP COLUMN created_at; DELETE FROM org_1.history WHERE version=2; DELETE FROM org_2.history WHERE version=2")
+	l.interruptAtSecond()
+	expect(t, l.admin, "SELECT count(*) FROM org_1.history", 2)
+	expect(t, l.admin, "SELECT count(*) FROM org_2.history", 1)
+	l.success()
+	expect(t, l.admin, "SELECT count(*) FROM org_2.history", 2)
+}
+
+// Hold the second schema's ledger until the first is committed.
+func (l *lab) interruptAtSecond() {
+	t := l.t
 	lock, err := l.admin.Begin()
 	must(t, err)
 	defer func() { _ = lock.Rollback() }()
@@ -323,10 +332,6 @@ func (l *lab) interrupt() {
 	denied(t, <-done)
 	must(t, lock.Rollback())
 	denied(t, check(l.app))
-	expect(t, l.admin, "SELECT count(*) FROM org_1.history", 2)
-	expect(t, l.admin, "SELECT count(*) FROM org_2.history", 1)
-	l.success()
-	expect(t, l.admin, "SELECT count(*) FROM org_2.history", 2)
 }
 
 func (l *lab) faults() {
