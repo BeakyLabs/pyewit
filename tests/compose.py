@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 from postgres import IMAGE, database, docker, inspect, reclaim, sql
+from process import check_migrations
 
 MIGRATOR = "forgia-migrator"
 PACKAGES = {
@@ -306,6 +307,7 @@ def external_tls(db, folder, ip=None):
 
 
 if __name__ == "__main__":
+    check_migrations(Path("bin/platform").read_bytes())
     with tempfile.TemporaryDirectory() as temp:
         config = {
             "FORGIA_IMAGE_PREFIX": os.environ["FORGIA_IMAGE_PREFIX"],

@@ -209,7 +209,9 @@ def test_cluster(binary, env, work, exe, args, scenario):
             )
         settings["FORGIA_TEST_SERVER"] = str(binary)
         upgrade = (
-            ["-test.run=^TestUpgrade$", f"-scenario={scenario}"] if scenario else []
+            ["-test.v", "-test.run=^TestUpgrade$", f"-scenario={scenario}"]
+            if scenario
+            else []
         )
         result = subprocess.run(
             [exe, "-postgres", *args, *upgrade, "-test.timeout=120s"],
@@ -241,6 +243,8 @@ def test_cluster(binary, env, work, exe, args, scenario):
                 if match:
                     print(match[1].decode() + ": failed")
             raise RuntimeError("database integration failed")
+        if scenario and b"--- PASS: TestUpgrade " not in result.stdout:
+            raise RuntimeError("upgrade test did not run")
         if scenario == "previews":
             if b"back up the new version" in audit or any(
                 Path(settings["FORGIA_KEY_DIR"]).iterdir()

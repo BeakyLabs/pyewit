@@ -80,6 +80,12 @@ python3 -B tests/postgres.py
 
 This uses an ephemeral database and 48 workers, tests 100, 500 and 1,000 schemas, checks history and a skewed write load and recovers a single incompatible schema. For the two database modes and the combined coverage report use `python3 -B tests/metrics.py` in the same shell. The database suite runs real concurrent sessions with a held row lock, an open cursor, SQL and driver statements, an interrupted fence and a prepared two-phase transaction. It tests login and master key rotation, revoked access, an actual registry dump and isolated restore with matching and mismatched keys. Disposable clusters enable eight prepared transactions. The external integration and Compose tests use a short-lived TLS certificate for the external service and probe network access from the excluded services. Allow enough disk space for the Docker images and temporary clusters. Never pass a real cluster to the test executable.
 
+### Migration compatibility tests
+
+The production migration lists start with one global and one organization script. From the first supported release, preserve every distributed script and checksum and append changes in order. A development commit by itself does not establish a supported release. Never add an experimental conversion path to the shipped lists.
+
+The integration suite in `tests/metrics.py` runs each scenario on a separate disposable cluster in both database modes. The test executable reconstructs earlier histories using `internal/platform/testdata/preview` and compares state before and after rejection. Other tests pass synthetic increments to the production migration engine and interrupt it between organizations. They cover normal recovery, independent permission withdrawals and rejection of shortened or modified script lists. The build check in `tests/process.py` inspects the Platform executable for the expected baseline and excludes experimental scripts and test markers.
+
 For duplication, scan Go files including Go tests with dupl and measure the union of lines in identical runs of at least 100 Go tokens across files or positions. Count both occurrences against their owning components. The denominator is all distinct token-bearing lines per component, excluding comments. The maximum is 0.5% for every component. No aggregate can override a failure.
 
 ## Security and changes

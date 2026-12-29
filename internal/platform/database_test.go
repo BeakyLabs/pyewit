@@ -271,9 +271,13 @@ func TestPostgreSQL(t *testing.T) {
 func (l *lab) drift() {
 	t := l.t
 	l.rejectBundle(globalScripts, organizationScripts)
+	run(t, l.admin, "UPDATE forgia.history SET version=2 WHERE version=1")
+	denied(t, check(l.app))
+	l.unchanged(globalScripts, organizationScripts)
+	run(t, l.admin, "UPDATE forgia.history SET version=1 WHERE version=2")
 	run(t, l.admin, "UPDATE forgia.history SET checksum='fault' WHERE version=1")
 	denied(t, check(l.app))
-	denied(t, l.migrate(globalScripts, organizationScripts))
+	l.unchanged(globalScripts, organizationScripts)
 	_, err := l.admin.Exec("UPDATE forgia.history SET checksum=$1 WHERE version=1", checksums(globalScripts)[0])
 	must(t, err)
 	a := l.login(1)

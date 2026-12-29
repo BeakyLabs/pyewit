@@ -30,7 +30,6 @@ func (l *lab) seedLogin(scripts []string) {
  UPDATE forgia.organizations SET state='ready',secret=pw WHERE id=1;
  END $old$;
  GRANT CONNECT ON DATABASE forgia TO forgia_1;
- CREATE SCHEMA org_1;
  CREATE TABLE org_1.history(version int PRIMARY KEY,checksum text NOT NULL);
  GRANT USAGE ON SCHEMA org_1 TO forgia_1;`+batch("org_1", scripts)+`
  GRANT SELECT ON identity TO forgia_1;
@@ -43,9 +42,16 @@ func (l *lab) seedLogin(scripts []string) {
 func (l *lab) snapshot() map[string]string {
 	t := l.t
 	state := map[string]string{}
-	for _, table := range []string{"forgia.history", "forgia.installation", "forgia.organizations", "org_1.history", "org_1.identity", "pg_authid", "pg_auth_members", "pg_namespace", "pg_database", "pg_class", "pg_attribute", "pg_proc"} {
+	const namespaces = "(SELECT oid FROM pg_namespace WHERE nspname='forgia' OR nspname LIKE 'org\\_%')"
+	for _, table := range []string{
+		"forgia.history", "forgia.installation", "forgia.organizations", "org_1.history", "org_1.identity",
+		"pg_authid", "pg_auth_members", "pg_namespace", "pg_database",
+		"pg_class WHERE relnamespace IN " + namespaces,
+		"pg_attribute WHERE attrelid IN (SELECT oid FROM pg_class WHERE relnamespace IN " + namespaces + ")",
+		"pg_proc WHERE pronamespace IN " + namespaces,
+	} {
 		var sum string
-		must(t, l.admin.QueryRow("SELECT encode(sha256(convert_to(coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.ctid)::text,''),'UTF8')),'hex') FROM "+table+" x").Scan(&sum))
+		must(t, l.admin.QueryRow("SELECT encode(sha256(convert_to(coalesce(jsonb_agg(to_jsonb(x) ORDER BY row_id)::text,''),'UTF8')),'hex') FROM (SELECT ctid AS row_id, xmin AS revision, * FROM "+table+") x").Scan(&sum))
 		state[table] = sum
 	}
 	dir := os.Getenv("FORGIA_KEY_DIR")
@@ -88,6 +94,12 @@ func alteredScript(scripts []string) []string {
 
 func (l *lab) previewsRejected() {
 	t := l.t
+	// With no global namespace, a leftover organization is not a blank installation.
+	run(t, l.admin, "SET ROLE forgia_migrator; CREATE SCHEMA org_1; RESET ROLE")
+	if l.migrate(globalScripts, organizationScripts) != errSchema {
+		t.Fatal("orphan installation accepted")
+	}
+	expect(t, l.admin, "SELECT count(*) FROM pg_namespace WHERE nspname='forgia'", 0)
 	old := []string{}
 	for _, name := range []string{"001_global", "002_directory", "003_fence", "004_credentials", "005_holds"} {
 		old = append(old, l.previewScript(name))
