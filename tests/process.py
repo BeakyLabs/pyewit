@@ -41,21 +41,28 @@ def check_migrations(image):
 def check_site(host, port):
     connection = http.client.HTTPConnection(host, port, timeout=4)
     try:
-        for path, status in (
-            ("/", 200),
-            ("/favicon.svg", 200),
-            ("/lab", 404),
-            ("/api/identity", 404),
-        ):
+        root = Path("web/dist")
+        published = {"/": root / "index.html"}
+        for file in root.rglob("*"):
+            if file.is_file() and file != published["/"]:
+                published["/" + file.relative_to(root).as_posix()] = file
+        if not any(path.endswith(".js") for path in published):
+            raise RuntimeError("empty web bundle")
+        for path in [*published, "/lab", "/api/identity", "/dist-lab/", "/assets/"]:
             connection.request("GET", path)
             response = connection.getresponse()
             body = response.read()
-            if (
-                response.status != status
-                or path == "/"
-                and body != Path("web/dist/index.html").read_bytes()
+            if response.status != (200 if path in published else 404) or (
+                path in published and body != published[path].read_bytes()
             ):
-                raise RuntimeError("unexpected web bundle")
+                raise RuntimeError(
+                    f"unexpected web bundle at {path}, status {response.status}"
+                )
+            if (
+                not response.getheader("Content-Security-Policy")
+                or response.getheader("X-Content-Type-Options") != "nosniff"
+            ):
+                raise RuntimeError("missing web security headers")
     finally:
         connection.close()
 
