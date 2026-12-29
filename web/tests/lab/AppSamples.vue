@@ -4,6 +4,8 @@ import { useAppLocale } from "~/composables/preferences";
 import { useAppNotification } from "~/composables/useAppNotification";
 import { sortSelectItems } from "~/utils/select-items";
 import { useAltShortcuts } from "~/composables/useAltShortcuts";
+import AppConfirmModal from "~/components/AppConfirmModal.vue";
+const approving = ref(false);
 import AppSelectMenu from "~/components/AppSelectMenu.vue";
 import AppSelectValue from "~/components/AppSelectValue.vue";
 import AppInlineLink from "~/components/AppInlineLink.vue";
@@ -68,6 +70,15 @@ function alert() {
     <AppSearch align="start" /><AppSearch align="none" />
     <AppConfirmationInput :expected="choice" />
     <UButton @click="choice = 'Beta'">{{ tx("Aggiorna") }}</UButton>
+    <UButton @click="approving = true">{{ tx("Conferma") }}</UButton>
+    <AppConfirmModal
+      v-model:open="approving"
+      confirmation-tone="positive"
+      :title="tx('Conferma')"
+      :confirm-label="tx('Salva')"
+      confirmation-text="Beta"
+      @confirm="approving = false"
+    />
     <AppFormActions align="start">
       <AppSplitButton
         ref="plain"

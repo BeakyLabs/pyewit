@@ -274,6 +274,9 @@ test("batch confirmation and busy guard", async ({ page }) => {
   await expect(dialog(page)).toBeVisible();
   await expect(button(page, "Annulla")).toBeDisabled();
   await expect(dialog(page)).toBeHidden();
+  await expect(page.locator(".forgia-notification")).toContainText(
+    "Operazione completata",
+  );
 });
 test("transient notices and switching context", async ({ page, context }) => {
   await page.goto("/");
@@ -324,6 +327,9 @@ test("browser rejects persistence and clipboard", async ({ page }) => {
   await button(page, "Notifiche").click();
   await button(page, "Simula errore").click();
   await button(page, "Copia").last().click();
+  await expect(
+    page.locator(".forgia-notification").getByText("Copia non disponibile."),
+  ).toBeVisible();
   await expect(dialog(page)).toBeHidden();
 });
 test("manual colors, invalid input and extreme palettes", async ({ page }) => {
@@ -393,6 +399,8 @@ test("row confirmation with clipboard, keyboard and cancel", async ({
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto("/");
   const row = button(page, "Azioni per Studio 01");
+  await row.hover();
+  await expect(page.getByRole("tooltip")).toContainText("Azioni per Studio 01");
   await row.press("Enter");
   await page.keyboard.press("ArrowDown");
   await page.getByRole("menuitem", { name: "Rimuovi" }).press("Enter");
@@ -449,6 +457,10 @@ test("variant slots, independent groups, confirmation reset and focus API", asyn
   await expect(page.getByRole("status").first()).toContainText('["a2","a10"]');
   await page.keyboard.press("Alt+8");
   await expect(page.locator("output")).toContainText("· 8 ·");
+  await button(page, "Conferma").click();
+  await dialog(page).getByRole("textbox").last().fill("Beta");
+  await dialog(page).getByRole("button", { name: "Salva" }).click();
+  await expect(dialog(page)).toBeHidden();
   await button(page, "C").click();
   await page.getByPlaceholder(/Alpha/).fill("Alpha");
   await button(page, "Aggiorna").click();
@@ -782,6 +794,12 @@ test("320 pixel reflow and enlarged type", async ({ page }) => {
   await page.goto("/?long");
   await expect(page.getByText(/Δοκιμή/)).toBeVisible();
   await expect(page.locator("html")).toHaveJSProperty("scrollWidth", 320);
+  await open(page);
+  await page.getByRole("tab", { name: "Lingua" }).click();
+  await expect(
+    dialog(page).getByRole("button", { name: "Lingua", exact: true }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
   await page.setViewportSize({ width: 720, height: 500 });
   await page.evaluate(() => {
     document.documentElement.style.fontSize = "200%";
@@ -811,4 +829,48 @@ test("duplicate notice, hover pause and separate lifetimes", async ({
   await expect(messages).toContainText("Operazione 1");
   await page.clock.fastForward(9000);
   await expect(messages).toHaveCount(0);
+});
+
+test("cancel batch on scope history change even when count is unchanged", async ({
+  page,
+}) => {
+  await page.goto("/?size=10&scope=organization");
+  await expect(page.getByText("Studio Alfa").first()).toBeVisible();
+  await expect(page.getByText("Officina 01")).toHaveCount(0);
+  await button(page, "Pagina seguente").click();
+  await button(page, "Altre azioni").click();
+  await page.getByRole("menuitem", { name: "Conferma multipla" }).click();
+  await dialog(page).getByRole("textbox").last().fill("ELIMINA 25");
+  await expect(button(page, "Conferma")).toBeEnabled();
+  await page.goBack();
+  await expect(dialog(page)).toBeHidden();
+  await button(page, "Altre azioni").click();
+  await page.getByRole("menuitem", { name: "Conferma multipla" }).click();
+  await expect(button(page, "Conferma")).toBeDisabled();
+  await page.keyboard.press("Escape");
+});
+test("copy full error and retry from table independently of notices", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto("/?long");
+  await button(page, "Notifiche").click();
+  const issue = button(page, "Simula errore");
+  await issue.click();
+  const message = page.locator(".forgia-notification-error").first();
+  const details = await message.locator("[data-slot=description]").innerText();
+  expect(details.length).toBeGreaterThan(300);
+  await button(page, "Copia").click();
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toBe("Errore\n" + details);
+  await issue.click();
+  await issue.click();
+  await button(page, "Elenco").click();
+  await button(page, "Altre azioni").click();
+  await page.getByRole("menuitem", { name: "Simula errore" }).click();
+  await expect(page.locator(".forgia-notification-error")).toHaveCount(3);
+  await button(page, "Riprova").click();
+  await expect(page.getByText("Studio 01")).toBeVisible();
 });

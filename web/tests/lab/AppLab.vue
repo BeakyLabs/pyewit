@@ -28,14 +28,21 @@ const items = computed(() => [
   { label: tx("Modulo"), icon: "i-lucide-square-pen" },
   { label: tx("Notifiche"), icon: "i-lucide-bell" },
 ]);
-const trail = computed(() => [
-  {
-    label: tx("Organizzazione"),
-    name: context.value ? "Studio Beta" : "Studio Alfa",
-  },
-  { label: tx("Cliente"), name: "Officina 01" },
-  { label: tx("Progetto"), name: longName },
-]);
+const trail = computed(() =>
+  [
+    {
+      label: tx("Organizzazione"),
+      name: context.value ? "Studio Beta" : "Studio Alfa",
+    },
+    { label: tx("Cliente"), name: "Officina 01" },
+    { label: tx("Progetto"), name: longName },
+  ].slice(
+    0,
+    new URLSearchParams(location.search).get("scope") === "organization"
+      ? 1
+      : 3,
+  ),
+);
 function change() {
   notice.clear();
   context.value = 1 - context.value;
@@ -84,7 +91,8 @@ function change() {
       ></template
     >
     <template #tools
-      ><AppLanguageSelect /><AppIconAction
+      ><div class="hidden sm:flex"><AppLanguageSelect /></div>
+      <AppIconAction
         icon="i-lucide-palette"
         :label="tx('Aspetto')"
         @click="open = true"

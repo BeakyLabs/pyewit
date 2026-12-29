@@ -8,12 +8,16 @@ import UButton from "@nuxt/ui/components/Button.vue";
 const { tx } = useAppLocale();
 const notice = useAppNotification();
 const count = ref(0);
+const detail = new URLSearchParams(location.search).has("long")
+  ? " Δ12345".repeat(70)
+  : "";
 function show() {
   count.value++;
   notice.show({
     color: "error",
     title: tx("Errore"),
-    description: tx("Operazione {count} non riuscita.", { count: count.value }),
+    description:
+      tx("Operazione {count} non riuscita.", { count: count.value }) + detail,
   });
 }
 </script>

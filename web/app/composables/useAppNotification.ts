@@ -55,10 +55,17 @@ export function useAppNotification() {
                 color: "neutral" as const,
                 variant: "ghost" as const,
                 closeOnClick: false,
-                onClick: () => {
-                  void navigator.clipboard
-                    ?.writeText([title, description].filter(Boolean).join("\n"))
-                    .catch(() => {});
+                onClick: async () => {
+                  try {
+                    await navigator.clipboard.writeText(
+                      [title, description].filter(Boolean).join("\n"),
+                    );
+                  } catch {
+                    show({
+                      color: "warning",
+                      title: tx("Copia non disponibile."),
+                    });
+                  }
                 },
               },
             ]

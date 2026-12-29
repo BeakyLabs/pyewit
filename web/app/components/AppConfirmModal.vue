@@ -12,6 +12,7 @@ const props = defineProps<{
   confirmationText: string;
   confirmLabel: string;
   busy?: boolean;
+  confirmationTone?: "positive" | "warning";
 }>();
 const emit = defineEmits<{ confirm: [] }>();
 const { tx } = useAppLocale();
@@ -31,11 +32,17 @@ watch([open, () => props.confirmationText], () => {
     <template #title
       ><span class="flex min-w-0 items-center ds-gap-compact"
         ><UBadge
-          color="error"
+          :color="confirmationTone === 'positive' ? 'primary' : 'error'"
           variant="subtle"
           class="shrink-0 ds-p-related"
           aria-hidden="true"
-          ><UIcon name="i-lucide-shield-alert" class="ds-size-icon" /></UBadge
+          ><UIcon
+            :name="
+              confirmationTone === 'positive'
+                ? 'i-lucide-circle-check'
+                : 'i-lucide-shield-alert'
+            "
+            class="ds-size-icon" /></UBadge
         >{{ title }}</span
       ></template
     >
@@ -56,7 +63,7 @@ watch([open, () => props.confirmationText], () => {
         >{{ tx("Annulla") }}</UButton
       >
       <UButton
-        color="error"
+        :color="confirmationTone === 'positive' ? 'primary' : 'error'"
         :loading="busy"
         :disabled="
           !confirmationText || busy || confirmation !== confirmationText

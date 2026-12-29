@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, onScopeDispose } from "vue";
+import { computed, ref, onScopeDispose, watch } from "vue";
 import { useAppLocale } from "~/composables/preferences";
 import { useAppNotification } from "~/composables/useAppNotification";
 import AppConfirmModal from "~/components/AppConfirmModal.vue";
@@ -11,7 +11,7 @@ import AppSelectMenu from "~/components/AppSelectMenu.vue";
 import AppSplitButton from "~/components/AppSplitButton.vue";
 import AppStatusBadge from "~/components/AppStatusBadge.vue";
 import AppTableFooter from "~/components/AppTableFooter.vue";
-import UButton from "@nuxt/ui/components/Button.vue";
+import AppIconAction from "~/components/AppIconAction.vue";
 import UDropdownMenu from "@nuxt/ui/components/DropdownMenu.vue";
 import { useList } from "~/composables/list";
 const { tx } = useAppLocale();
@@ -57,6 +57,16 @@ const labels = computed(() => [
 const selected = ref("");
 const busy = ref(false);
 const open = ref(false);
+watch(
+  filters,
+  () => {
+    if (!busy.value) {
+      open.value = false;
+      selected.value = "";
+    }
+  },
+  { flush: "sync" },
+);
 function confirm(text: string) {
   selected.value = text;
   open.value = true;
@@ -68,7 +78,7 @@ function simulate() {
   timer = setTimeout(() => {
     busy.value = false;
     open.value = false;
-    notice.show({ color: "success" });
+    notice.show({ color: "success", title: tx("Operazione completata") });
   }, 1000);
 }
 function retry() {
@@ -151,11 +161,9 @@ const actions = computed(() => [
           :items="[
             { label: tx('Rimuovi'), onSelect: () => confirm(item.name) },
           ]"
-          ><UButton
-            color="neutral"
-            variant="ghost"
+          ><AppIconAction
             icon="i-lucide-ellipsis"
-            :aria-label="
+            :label="
               tx('Azioni per {name}', { name: item.name })
             " /></UDropdownMenu
       ></template>
