@@ -18,6 +18,7 @@ const save = async (page: Page) => {
   await expect(dialog(page)).toBeHidden();
 };
 async function shot(page: Page, name: string) {
+  if (process.env.FORGIA_COVERAGE) return;
   await page.evaluate(() => document.fonts.ready);
   await page.screenshot({
     path: join("../reports/screens", name + ".png"),
@@ -309,10 +310,14 @@ test("browser rejects persistence and clipboard", async ({ page }) => {
   await page.goto("/");
   await open(page);
   await button(page, "Copia codice del tema").click();
-  await expect(page.getByText("Copia non disponibile.")).toBeVisible();
+  await expect(
+    page.locator(".forgia-notification").getByText("Copia non disponibile."),
+  ).toBeVisible();
   await button(page, "Salva tema").click();
   await expect(
-    page.getByText("Impossibile salvare le preferenze."),
+    page
+      .locator(".forgia-notification")
+      .getByText("Impossibile salvare le preferenze."),
   ).toBeVisible();
   await expect(dialog(page)).toBeVisible();
   await page.keyboard.press("Escape");
@@ -568,7 +573,10 @@ test("invalid or animated content, size, abort and recovery", async ({
   ]) {
     await file.setInputFiles(invalid);
     await expect(
-      page.getByText("Usa PNG, JPEG o WebP fino a 2 MB.").first(),
+      page
+        .locator(".forgia-notification")
+        .getByText("Usa PNG, JPEG o WebP fino a 2 MB.")
+        .first(),
     ).toBeVisible();
   }
   for (const invalid of [
@@ -643,7 +651,9 @@ test("busy clipboard, language before validation, URL idempotence", async ({
   await page.goto("/");
   await open(page);
   await button(page, "Copia codice del tema").dblclick();
-  await expect(page.getByText("Copiato")).toBeVisible();
+  await expect(
+    page.locator(".forgia-notification").getByText("Copiato"),
+  ).toBeVisible();
   await page.keyboard.press("Escape");
   const historyLength = await page.evaluate(() => {
     history.replaceState(null, "", "/?q=same");
@@ -674,7 +684,10 @@ test("recover after conversion failure and retain form on retry", async ({
   await expect(button(page, "Scarta modifiche")).toBeVisible();
   await button(page, "Salva").click();
   await expect(
-    page.getByText("Immagine non disponibile.").first(),
+    page
+      .locator(".forgia-notification")
+      .getByText("Immagine non disponibile.")
+      .first(),
   ).toBeVisible();
   await file.setInputFiles(sample);
   const canvas = page.locator("canvas");

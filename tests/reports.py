@@ -55,9 +55,14 @@ def check(directory, sha):
         or not within_limit(web["duplicatedLines"], web["lines"])
     ):
         raise ValueError("web duplication")
+    binary = Path(
+        subprocess.check_output(
+            [sys.executable, "-I", "scripts/web.py", "check"], text=True
+        ).strip()
+    )
     subprocess.run(
         [
-            "node",
+            binary / "node",
             "scripts/coverage.mjs",
             "--verify",
             str((directory / "web").resolve()),
@@ -65,6 +70,14 @@ def check(directory, sha):
         cwd="web",
         check=True,
     )
+    frontend = data("web/coverage-summary")["total"]
+    aggregate = {}
+    for metric, (hit, total) in data("coverage")["total"].items():
+        measured = frontend[metric]
+        aggregate[metric] = [hit + measured["covered"], total + measured["total"]]
+    print("Combined coverage", aggregate)
+    if len(list((directory / "screens").glob("*.png"))) != 24:
+        raise ValueError("incomplete browser captures")
 
 
 if __name__ == "__main__":
