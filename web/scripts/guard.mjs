@@ -73,6 +73,7 @@ function checkTheme(colors) {
   for (const role of ["--forgia-sidebar", "--ds-nav-hover"])
     check("--forgia-sidebar-text", role);
   check("--forgia-selected-text", "--forgia-selected");
+  check("--ds-focus-selected", "--forgia-selected", 3);
   check("--forgia-selected", "--forgia-sidebar", 3);
 }
 assert.deepEqual(await designSystemIssues(), []);
@@ -108,6 +109,12 @@ for (const css of [
 assert.equal(new Set(themePresets.map((item) => item.id)).size, 18);
 for (const { colors } of themePresets) checkTheme(colors);
 for (const colors of Object.values(defaultThemes)) checkTheme(colors);
+checkTheme({
+  sidebar: "#ffffff",
+  selected: "#000000",
+  accent: "#000000",
+  background: "#ffffff",
+});
 for (let i = 0; i < 256; i++) {
   const color = "#" + i.toString(16).padStart(2, "0").repeat(3);
   checkTheme({

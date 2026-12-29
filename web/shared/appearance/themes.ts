@@ -352,6 +352,7 @@ export function themeVariables(input: CustomTheme): Record<string, string> {
     raised = surface(0.06),
     inputSurface = surface(0.1),
     surfaces = [colors.background, panel, raised, inputSurface];
+  const selected = readable(colors.selected, colors.sidebar, 3);
   const onAccent = foreground(colors.accent);
   const accentCandidate = mix(colors.background, colors.accent, 0.1);
   const accentSurface = contrasting(accentCandidate, text, colors.background);
@@ -363,11 +364,9 @@ export function themeVariables(input: CustomTheme): Record<string, string> {
     "--forgia-raised": raised,
     "--forgia-input": inputSurface,
     "--forgia-sidebar": colors.sidebar,
-    "--forgia-selected": readable(colors.selected, colors.sidebar, 3),
+    "--forgia-selected": selected,
     "--forgia-sidebar-text": foreground(colors.sidebar),
-    "--forgia-selected-text": foreground(
-      readable(colors.selected, colors.sidebar, 3),
-    ),
+    "--forgia-selected-text": foreground(selected),
     "--forgia-text": text,
     "--forgia-muted": readableOn(mix(colors.background, text, 0.65), surfaces),
     "--forgia-border": mix(colors.background, text, 0.22),
@@ -396,6 +395,7 @@ export function themeVariables(input: CustomTheme): Record<string, string> {
         ? mix(colors.sidebar, foreground(colors.sidebar), 0.08)
         : colors.sidebar,
     "--ds-focus": readableOn(colors.accent, surfaces, 3),
+    "--ds-focus-selected": readable(colors.accent, selected, 3),
     "--ds-selection-bg": colors.selected,
     "--ds-selection-text": foreground(colors.selected),
     "--ds-overlay": "#00000080",

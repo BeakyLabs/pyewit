@@ -733,3 +733,18 @@ a[aria-label^="ForgIA — Vai alla panoramica"] > span:last-child {
 body:has(.ds-dialog-settings) .ds-toast-viewport {
   bottom: calc(2 * var(--ds-control) + 2 * var(--ds-gap));
 }
+
+/* Leave the code field, Apply and the footer reachable after copying on narrow screens. */
+@media (width < 48rem) {
+  body:has(.ds-settings-content[data-state="active"] .ds-color-input)
+    .ds-toast-viewport {
+    bottom: clamp(
+      calc(2 * var(--ds-control) + 2 * var(--ds-gap)),
+      calc(
+        (100dvh - var(--ds-dialog-max-height)) / 2 + 4 *
+          var(--ds-control-height) + 4 * var(--ds-field)
+      ),
+      40dvh
+    );
+  }
+}

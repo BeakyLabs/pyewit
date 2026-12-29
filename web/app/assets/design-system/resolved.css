@@ -27,6 +27,7 @@
   --ds-placeholder: #646465;
   --ds-nav-hover: #dadcdf;
   --ds-focus: #414b5c;
+  --ds-focus-selected: #373f4d;
   --ds-selection-bg: #d8dde5;
   --ds-selection-text: #000;
   --ds-overlay: #00000080;
@@ -85,6 +86,7 @@
   --ds-placeholder: #9f9fa0;
   --ds-nav-hover: #2a2a2d;
   --ds-focus: #a1a1aa;
+  --ds-focus-selected: #babac1;
   --ds-selection-bg: #34343b;
   --ds-selection-text: #fff;
   --ds-overlay: #00000080;

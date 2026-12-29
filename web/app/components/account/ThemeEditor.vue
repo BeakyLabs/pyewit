@@ -67,20 +67,11 @@ const sizes = computed(() => [
   { label: tx("Standard"), value: "standard" },
   { label: tx("Confortevole"), value: "large" },
 ]);
-const draft = reactive<CustomTheme>({
-  ...(props.initial || themePresets[0]!.colors),
-});
-const colorsChanged = ref(false);
-const mint = ref(false);
-watch(
-  draft,
-  () => {
-    colorsChanged.value = true;
-    mint.value = false;
-  },
-  { deep: true, flush: "sync" },
-);
 const mode = ref<"light" | "dark">(appearance.value.dark ? "dark" : "light");
+const draft = reactive<CustomTheme>({
+  ...(props.initial ?? defaultThemes[mode.value]),
+});
+const mint = ref(props.initial === null);
 const fields = computed(() => [
   {
     key: "sidebar" as const,
@@ -105,48 +96,56 @@ const fields = computed(() => [
 ]);
 const valid = computed(() => customThemeSchema.safeParse(draft));
 const preview = computed(() =>
-  valid.value.success ? valid.value.data : themePresets[0]!.colors,
+  valid.value.success ? valid.value.data : defaultThemes[mode.value],
 );
-const code = ref(encodeTheme(preview.value));
-watch(
-  preview,
-  (theme) => {
-    if (valid.value.success) code.value = encodeTheme(theme);
-  },
-  { deep: true, flush: "sync" },
+const selectedCode = computed(() =>
+  valid.value.success ? encodeTheme(valid.value.data) : "",
 );
-const codeError = ref("");
+const code = ref(selectedCode.value);
+const codeError = ref(false);
 const { copied, error, copy } = useCopy();
-function preset(value: (typeof themePresets)[number]) {
-  colorsChanged.value = true;
-  mint.value = false;
-  Object.assign(draft, value.colors);
-  mode.value = value.mode;
-  codeError.value = "";
+function syncCode() {
+  code.value = encodeTheme(draft);
+  codeError.value = false;
 }
-function reset() {
-  Object.assign(draft, defaultThemes[mode.value]);
-  mint.value = true;
-  codeError.value = "";
+watch(
+  draft,
+  () => {
+    mint.value = false;
+    if (valid.value.success) syncCode();
+  },
+  { flush: "sync" },
+);
+function applyTheme(colors: CustomTheme | null, nextMode = mode.value) {
+  mode.value = nextMode;
+  Object.assign(draft, colors ?? defaultThemes[nextMode]);
+  // Explicit choices also apply when none of the four fields changed.
+  mint.value = colors === null;
+  syncCode();
 }
 function generateTheme() {
-  mode.value = Math.random() < 0.5 ? "light" : "dark";
-  Object.assign(draft, randomTheme(mode.value));
-  codeError.value = "";
+  const nextMode = Math.random() < 0.5 ? "light" : "dark";
+  applyTheme(randomTheme(nextMode), nextMode);
 }
 function importCode() {
   const parsed = decodeTheme(code.value);
   if (!parsed.success) {
-    codeError.value = "invalid";
+    codeError.value = true;
     return;
   }
-  Object.assign(draft, parsed.data);
-  codeError.value = "";
+  const canonical = encodeTheme(parsed.data);
+  const preset = themePresets.find(
+    (item) => encodeTheme(item.colors) === canonical,
+  );
+  applyTheme(parsed.data, preset?.mode);
 }
 function save() {
-  const submitted = customThemeSchema.parse(draft);
-  const selected = colorsChanged.value ? submitted : props.initial;
-  emit("save", mint.value ? null : selected, mode.value, density.value);
+  emit(
+    "save",
+    mint.value ? null : customThemeSchema.parse(draft),
+    mode.value,
+    density.value,
+  );
 }
 </script>
 <template>
@@ -238,15 +237,13 @@ function save() {
                 type="button"
                 class="flex ds-min-h-control-large min-w-0 cursor-pointer items-center ds-gap-compact ds-radius-container ds-outline ds-px-compact ds-py-related text-left ds-focus-offset focus-visible:ds-focus-width focus-visible:ds-focus-color"
                 :class="
-                  encodeTheme(preview) === encodeTheme(presetValue.colors)
+                  selectedCode === encodeTheme(presetValue.colors)
                     ? 'ds-border-active ds-bg-accent-subtle'
                     : 'ds-border'
                 "
                 :aria-label="presetValue.name"
-                :aria-pressed="
-                  encodeTheme(preview) === encodeTheme(presetValue.colors)
-                "
-                @click="preset(presetValue)"
+                :aria-pressed="selectedCode === encodeTheme(presetValue.colors)"
+                @click="applyTheme(presetValue.colors, presetValue.mode)"
               >
                 <span class="flex shrink-0 -space-x-1" aria-hidden="true">
                   <AppThemeSwatch
@@ -275,14 +272,17 @@ function save() {
               @click="generateTheme"
               >{{ tx("Genera palette casuale") }}</UButton
             >
-            <UButton color="neutral" variant="outline" @click="reset">{{
-              tx("Ripristina menta")
-            }}</UButton>
+            <UButton
+              color="neutral"
+              variant="outline"
+              @click="applyTheme(null)"
+              >{{ tx("Ripristina menta") }}</UButton
+            >
             <UButton
               v-if="appearance.saved"
               color="neutral"
               variant="outline"
-              @click="Object.assign(draft, appearance.saved)"
+              @click="applyTheme(appearance.saved)"
               >{{ tx("Palette personalizzata") }}</UButton
             >
           </div>

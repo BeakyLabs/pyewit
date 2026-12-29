@@ -26,7 +26,9 @@ Expect `started (process only)` for gateway, runner and sandboxmanager. Check th
 
 ## Try the interface
 
-Use [the isolated browser preview](CONTRIBUTING.md#browser-preview) for a local walkthrough without a database. Choose **Aspetto** to try one of 18 presets, change four colors, share a theme code or change the interface density. Preview changes are local to the dialog. Save to persist them on this browser. The language selector takes effect immediately. The icon, font and brand assets ship with the application.
+Use [the isolated browser preview](CONTRIBUTING.md#browser-preview) for a local walkthrough without a database. Choose **Aspetto** to try one of 18 presets, change four colors, share a theme code or change the interface density. Preview changes are local to the dialog. Save to persist them on this browser. The language selector takes effect immediately.
+
+The default palette uses Porcellana in light mode and Grafite in dark mode. The anonymous page keeps its dark backdrop. Changing only the density keeps the current palette. Applying a preset code selects the same colors and mode as its button, even if the colors already match the preview. Other codes keep the current mode. Choose **Ripristina menta** and save to return to the default palette for that mode. The icon, font and brand assets ship with the application.
 
 ## Where to look
 

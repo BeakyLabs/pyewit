@@ -120,3 +120,7 @@
   outline-offset: calc(-1 * var(--ds-focus-width));
   box-shadow: none;
 }
+
+.ds-settings-trigger[data-state="active"]:focus-visible {
+  outline-color: var(--ds-focus-selected);
+}

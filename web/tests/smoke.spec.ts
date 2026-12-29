@@ -1,6 +1,11 @@
 import { collect } from "./measure";
-import { test, expect, type Page } from "@playwright/test";
-import { themePresets, encodeTheme } from "../shared/appearance/themes";
+import { test, expect, type Page, type Locator } from "@playwright/test";
+import {
+  themePresets,
+  encodeTheme,
+  defaultThemes,
+  contrast,
+} from "../shared/appearance/themes";
 import { join } from "node:path";
 const errors: string[] = [];
 const product = "http://127.0.0.1:39187/";
@@ -113,6 +118,211 @@ for (const [width, height] of [
     });
   }
 }
+const defaults = { light: "Porcellana", dark: "Grafite" } as const;
+async function expectDraft(page: Page, mode: keyof typeof defaults) {
+  const colors = defaultThemes[mode];
+  const code = encodeTheme(colors);
+  await expect(field(page, "Codice del tema")).toHaveValue(code);
+  await expect(button(page, defaults[mode])).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(dialog(page).locator('[aria-pressed="true"]')).toHaveCount(1);
+  await expect(
+    page.getByLabel("Anteprima del tema", { exact: true }),
+  ).toHaveCSS("--forgia-sidebar", colors.sidebar);
+  await expect(
+    page.getByLabel("Anteprima delle dimensioni", { exact: true }),
+  ).toHaveCSS("--forgia-bg", colors.background);
+  for (const [index, color] of code.split(",").entries())
+    await expect(page.locator("input[type=color]").nth(index)).toHaveValue(
+      color,
+    );
+}
+for (const mode of ["light", "dark"] as const) {
+  test(
+    "effective theme, copy and persistence in " + mode,
+    async ({ page, context }) => {
+      await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+      await page.emulateMedia({ colorScheme: mode });
+      await page.goto(product);
+      const root = page.locator("html");
+      const code = field(page, "Codice del tema");
+      await open(page);
+      await expectDraft(page, mode);
+      await expect(root).toHaveCSS(
+        "--forgia-sidebar",
+        defaultThemes[mode].sidebar,
+      );
+      await expect(page.locator(".ds-shell")).toHaveAttribute(
+        "data-ds-mode",
+        "dark",
+      );
+      await button(page, "Copia codice del tema").click();
+      await expect
+        .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+        .toBe(encodeTheme(defaultThemes[mode]));
+      await button(page, "Cielo").click();
+      await button(page, "Annulla").click();
+      expect(await context.cookies()).toEqual([]);
+      await open(page);
+      await expectDraft(page, mode);
+      await page.getByRole("tab", { name: "Dimensioni" }).click();
+      await page.getByText("Standard", { exact: true }).click();
+      await save(page);
+      await collect(page);
+      await page.reload();
+      await expect(root).toHaveAttribute("data-density", "standard");
+      await expect(root).toHaveAttribute("data-palette", "mint");
+      await open(page);
+      await expectDraft(page, mode);
+      await expectActiveFocus(page);
+      await code.fill(encodeTheme(defaultThemes.dark));
+      await button(page, "Applica codice").click();
+      await expectDraft(page, "dark");
+      await expect(root).toHaveAttribute("data-palette", "mint");
+      await save(page);
+      await collect(page);
+      await page.reload();
+      await expect(root).toHaveAttribute("data-palette", "custom");
+      await expect(root).toHaveClass(/dark/);
+      await expect(root).toHaveCSS(
+        "--forgia-bg",
+        defaultThemes.dark.background,
+      );
+      await open(page);
+      await expectDraft(page, "dark");
+      await button(page, defaults[mode]).click();
+      await button(page, "Ripristina menta").click();
+      await save(page);
+      await collect(page);
+      await page.reload();
+      await expect(root).toHaveAttribute("data-palette", "mint");
+      await expect(root).toHaveCSS(
+        "--forgia-sidebar",
+        defaultThemes[mode].sidebar,
+      );
+      await open(page);
+      await expectDraft(page, mode);
+    },
+  );
+}
+test("effective theme after invalid code and identical selections", async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto("/");
+  await open(page);
+  const code = field(page, "Codice del tema");
+  for (const action of ["Grafite", "Ripristina menta"]) {
+    await code.fill("bad");
+    await button(page, "Applica codice").click();
+    await expect(page.getByText(/Inserisci quattro/)).toBeVisible();
+    await button(page, action).click();
+    await expect(page.getByText(/Inserisci quattro/)).toBeHidden();
+    await expectDraft(page, "dark");
+  }
+  await button(page, "Applica codice").click();
+  await save(page);
+  await expect(page.locator("html")).toHaveAttribute("data-palette", "custom");
+});
+
+test("effective theme code can be applied immediately after copying on mobile", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(product);
+  await open(page);
+  await button(page, "Copia codice del tema").click();
+  await expect(
+    page.locator(".forgia-notification").getByText("Copiato"),
+  ).toBeVisible();
+  await field(page, "Codice del tema").fill(
+    encodeTheme(defaultThemes.dark).toUpperCase(),
+  );
+  await button(page, "Applica codice").click();
+  await expectDraft(page, "dark");
+  await expect(page.locator(".forgia-notification")).toBeVisible();
+});
+
+async function tabPixels(tab: Locator) {
+  const image = await tab.screenshot({ animations: "disabled" });
+  return tab.evaluate(async (_, png) => {
+    const img = new Image();
+    img.src = "data:image/png;base64," + png;
+    await img.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = img.width;
+    canvas.height = img.height;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+    ctx.drawImage(img, 0, 0);
+    // Sample the straight top edge away from the rounded corners and label.
+    const pixel = (y: number) => {
+      const rgb = ctx
+        .getImageData(Math.floor(img.width / 2), y, 1, 1)
+        .data.slice(0, 3);
+      return {
+        css: "rgb(" + rgb.join(", ") + ")",
+        hex:
+          "#" +
+          Array.from(rgb, (v) => v.toString(16).padStart(2, "0")).join(""),
+      };
+    };
+    return [pixel(1), pixel(4)] as const;
+  }, image.toString("base64"));
+}
+async function expectActiveFocus(page: Page) {
+  const tab = page.getByRole("tab", { name: "Colori" });
+  const indicator = page
+    .getByRole("tablist")
+    .locator('[data-slot="indicator"]');
+  await tab.click();
+  await page.mouse.move(1, 1);
+  await page.keyboard.press("Tab");
+  await expect(tab).not.toBeFocused();
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+  const box = await tab.boundingBox();
+  const [rest, surface] = await tabPixels(tab);
+  expect(rest).toEqual(surface);
+  await expect(indicator).toHaveCSS("background-color", surface.css);
+  await page.keyboard.press("Shift+Tab");
+  await expect(tab).toBeFocused();
+  await expect(tab).toHaveCSS("outline-style", "solid");
+  await expect(tab).toHaveCSS("outline-width", "2px");
+  await expect(tab).toHaveCSS("outline-offset", "-2px");
+  const [focus, adjacent] = await tabPixels(tab);
+  expect(await tab.boundingBox()).toEqual(box);
+  expect(adjacent).toEqual(surface);
+  await expect(tab).toHaveCSS("outline-color", focus.css);
+  expect
+    .soft(contrast(focus.hex, adjacent.hex), String(page.viewportSize()!.width))
+    .toBeGreaterThanOrEqual(3);
+}
+const extreme = "#ffffff,#000000,#000000,#ffffff";
+for (const preset of [...themePresets.map((item) => item.name), extreme]) {
+  test("active tab focus on " + preset, async ({ page }) => {
+    await page.goto(product);
+    await open(page);
+    if (preset === extreme) {
+      await field(page, "Codice del tema").fill(extreme);
+      await button(page, "Applica codice").click();
+    } else await button(page, preset).click();
+    await save(page);
+    await collect(page);
+    await page.reload();
+    await open(page);
+    for (const viewport of [
+      { width: 1440, height: 900 },
+      { width: 390, height: 844 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await expectActiveFocus(page);
+    }
+  });
+}
+
 test("draft, preset, custom, import and reset", async ({ page, context }) => {
   await page.goto("/");
   await open(page);
