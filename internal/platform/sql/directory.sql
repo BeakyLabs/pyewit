@@ -1,4 +1,6 @@
 SELECT 1 FROM forgia.installation WHERE compatible
+ AND global_version=cardinality($1::text[])
+ AND (SELECT min(version)=1 AND max(version)=count(*) FROM forgia.history)
  AND (SELECT array_agg(checksum ORDER BY version) FROM forgia.history)=$1
  AND tenant_version=$2
  AND NOT EXISTS (

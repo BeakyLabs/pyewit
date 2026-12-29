@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	_ "embed"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -15,14 +16,8 @@ import (
 //go:embed sql/001_global.sql
 var initial string
 
-//go:embed sql/002_directory.sql
-var directory string
-
 //go:embed sql/001_organization.sql
 var identity string
-
-//go:embed sql/002_organization.sql
-var creationTime string
 
 //go:embed sql/global.sql
 var bootstrap string
@@ -36,26 +31,14 @@ var isolation string
 //go:embed sql/directory.sql
 var compatible string
 
-//go:embed sql/003_fence.sql
-var fencing string
-
 //go:embed sql/fence.sql
 var fence string
 
 //go:embed sql/drain.sql
 var drain string
 
-//go:embed sql/004_credentials.sql
-var vault string
-
-//go:embed sql/before_credentials.sql
-var beforeCredentials string
-
-//go:embed sql/005_holds.sql
-var holds string
-
-var globalScripts = []string{initial, directory, fencing, vault, holds}
-var organizationScripts = []string{identity, creationTime}
+var globalScripts = []string{initial}
+var organizationScripts = []string{identity}
 
 func checksums(scripts []string) pq.StringArray {
 	sums := make(pq.StringArray, len(scripts))
@@ -70,21 +53,15 @@ func checksums(scripts []string) pq.StringArray {
 func batch(schema string, scripts []string) string {
 	sums := checksums(scripts)
 	var b strings.Builder
-	fmt.Fprintf(&b, "SET LOCAL search_path=%s,pg_catalog; DO $migrate$ DECLARE legacy_holds bigint[]; legacy_resume bigint[]; BEGIN\n", schema)
+	fmt.Fprintf(&b, "SET LOCAL search_path=%s,pg_catalog; DO $migrate$ BEGIN\n", schema)
 	for i := 0; i < len(scripts); i++ {
-		script := scripts[i]
-		// Capture permissions only when applying 004. Its original bytes and
-		// ledger entry must remain valid for installations already at 004.
-		if script == vault {
-			script = beforeCredentials + script
-		}
 		fmt.Fprintf(&b, `IF (SELECT count(*) FROM history) < %[1]d THEN
  %[2]s
  INSERT INTO history VALUES(%[1]d,'%[3]s');
  ELSIF NOT EXISTS(SELECT FROM history WHERE version=%[1]d AND checksum='%[3]s') THEN
  RAISE EXCEPTION 'incompatible migration';
  END IF;
-`, i+1, script, sums[i])
+`, i+1, scripts[i], sums[i])
 	}
 	fmt.Fprintf(&b, "IF (SELECT count(*) FROM history) <> %d THEN RAISE EXCEPTION 'missing migration'; END IF; END $migrate$;", len(scripts))
 	return b.String()
@@ -118,6 +95,17 @@ func check(db *sql.DB) error {
 	return nil
 }
 
+var errSchema = errors.New("database migration blocked: check schema compatibility and migration history, preserve the database and keys for separate assessment")
+
+// Only SHA-256 hex strings enter these array literals. The guard, global
+// scripts and target manifest commit together before any key or login work.
+func checkpoint(global, tenant []string) string {
+	tenants := strings.Join(checksums(tenant), ",")
+	guard := fmt.Sprintf(bootstrap, strings.Join(checksums(global), ","), tenants)
+	return "SELECT pg_advisory_lock(724009);" + guard + batch("forgia", global) +
+		fmt.Sprintf("UPDATE forgia.installation SET compatible=false,global_version=%d,tenant_version='{%s}';", len(global), tenants)
+}
+
 // One physical session owns the lock until the short-lived migrator closes.
 // A lost session cannot reconnect and silently continue without the lock.
 func upgrade(conn *sql.Conn, global, tenant []string) error {
@@ -126,8 +114,8 @@ func upgrade(conn *sql.Conn, global, tenant []string) error {
 	if err := conn.QueryRowContext(ctx, isolation+" AND current_user='forgia_migrator'").Scan(&ok); err != nil {
 		return errDatabase
 	}
-	if _, err := conn.ExecContext(ctx, "SELECT pg_advisory_lock(724009);"+bootstrap+batch("forgia", global)+"UPDATE forgia.installation SET compatible=false;"); err != nil {
-		return errDatabase
+	if _, err := conn.ExecContext(ctx, checkpoint(global, tenant)); err != nil {
+		return errSchema
 	}
 	var ids pq.Int64Array
 	if err := conn.QueryRowContext(ctx, "SELECT array_agg(id ORDER BY id) FROM forgia.organizations WHERE state <> 'pending'").Scan(&ids); err != nil {
@@ -152,7 +140,7 @@ func publish(conn *sql.Conn, global, tenant []string) error {
 		return errDatabase
 	}
 	defer rollback(tx)
-	if _, err := tx.ExecContext(ctx, "UPDATE forgia.installation SET compatible=true,tenant_version=$1", checksums(tenant)); err != nil {
+	if _, err := tx.ExecContext(ctx, "UPDATE forgia.installation SET compatible=true"); err != nil {
 		return errDatabase
 	}
 	if verify(tx, global, tenant) != nil {

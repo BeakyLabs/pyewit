@@ -15,6 +15,28 @@ SETTINGS = {
 }
 
 
+def check_migrations(image):
+    root = Path("internal/platform")
+    scripts = {
+        path.name: path.read_bytes() for path in (root / "sql").glob("[0-9]*.sql")
+    }
+    if set(scripts) != {"001_global.sql", "001_organization.sql"} or not all(
+        body in image for body in scripts.values()
+    ):
+        raise RuntimeError("unexpected migration bundle")
+    fixtures = [path.read_bytes() for path in (root / "testdata/preview").glob("*.sql")]
+    if not fixtures or any(
+        body in image
+        for body in [
+            *fixtures,
+            b"upgrade_probe_",
+            b"legacy_holds",
+            b"secret text UNIQUE",
+        ]
+    ):
+        raise RuntimeError("experimental migration bundle")
+
+
 def lifecycle(binary, role, env):
     with subprocess.Popen(
         [binary, "serve"],
@@ -91,5 +113,6 @@ def reject(binary, args, env, expected):
 
 
 if __name__ == "__main__":
+    check_migrations(Path("bin/platform").read_bytes())
     exercise(Path("bin"))
     print("foreground processes and invalid configurations OK")

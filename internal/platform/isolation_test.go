@@ -12,11 +12,11 @@ import (
 )
 
 func (l *lab) driftA(broken bool) {
-	value := checksums(organizationScripts)[1]
+	value := checksums(organizationScripts)[0]
 	if broken {
 		value = "fault"
 	}
-	_, err := l.admin.Exec("UPDATE org_1.history SET checksum=$1 WHERE version=2", value)
+	_, err := l.admin.Exec("UPDATE org_1.history SET checksum=$1 WHERE version=1", value)
 	must(l.t, err)
 }
 

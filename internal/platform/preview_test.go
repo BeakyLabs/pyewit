@@ -1,0 +1,111 @@
+package platform
+
+import (
+	"crypto/sha256"
+	"embed"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+)
+
+//go:embed testdata/preview/*.sql
+var previews embed.FS
+
+func (l *lab) previewScript(name string) string {
+	data, err := previews.ReadFile("testdata/preview/" + name + ".sql")
+	must(l.t, err)
+	return string(data)
+}
+
+// Reconstruct only the old test boundary. The original owner created the
+// login and retained a reusable plaintext value in the directory.
+func (l *lab) seedLogin(scripts []string) {
+	run(l.t, l.admin, `SET ROLE forgia_migrator;
+ DO $old$
+ DECLARE pw text:='obsolete-'||gen_random_uuid();
+ BEGIN
+ EXECUTE format('CREATE ROLE forgia_1 LOGIN NOINHERIT PASSWORD %L',pw);
+ UPDATE forgia.organizations SET state='ready',secret=pw WHERE id=1;
+ END $old$;
+ GRANT CONNECT ON DATABASE forgia TO forgia_1;
+ CREATE SCHEMA org_1;
+ CREATE TABLE org_1.history(version int PRIMARY KEY,checksum text NOT NULL);
+ GRANT USAGE ON SCHEMA org_1 TO forgia_1;`+batch("org_1", scripts)+`
+ GRANT SELECT ON identity TO forgia_1;
+ UPDATE forgia.installation SET compatible=true;
+ RESET ROLE`)
+}
+
+// Hash inside the disposable server. Even the test process never receives
+// historical login values or PostgreSQL verifiers from this comparison.
+func (l *lab) snapshot() map[string]string {
+	t := l.t
+	state := map[string]string{}
+	for _, table := range []string{"forgia.history", "forgia.installation", "forgia.organizations", "org_1.history", "org_1.identity", "pg_authid", "pg_auth_members", "pg_namespace", "pg_database", "pg_class", "pg_attribute", "pg_proc"} {
+		var sum string
+		must(t, l.admin.QueryRow("SELECT encode(sha256(convert_to(coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.ctid)::text,''),'UTF8')),'hex') FROM "+table+" x").Scan(&sum))
+		state[table] = sum
+	}
+	dir := os.Getenv("FORGIA_KEY_DIR")
+	entries, err := os.ReadDir(dir)
+	must(t, err)
+	for _, file := range entries {
+		data, e := os.ReadFile(filepath.Join(dir, file.Name()))
+		must(t, e)
+		info, e := file.Info()
+		must(t, e)
+		state["file/"+file.Name()] = fmt.Sprintf("%x/%d/%d", sha256.Sum256(data), info.Mode(), info.ModTime().UnixNano())
+	}
+	return state
+}
+
+func (l *lab) unchanged(global, tenant []string) {
+	l.t.Helper()
+	before := l.snapshot()
+	if l.migrate(global, tenant) != errSchema {
+		l.t.Fatal("expected migration history rejection")
+	}
+	if !reflect.DeepEqual(before, l.snapshot()) {
+		l.t.Fatal("incompatible installation changed")
+	}
+}
+
+func (l *lab) rejectBundle(global, tenant []string) {
+	l.t.Helper()
+	l.unchanged(global[:len(global)-1], tenant)
+	l.unchanged(alteredScript(global), tenant)
+	l.unchanged(global, tenant[:len(tenant)-1])
+	l.unchanged(global, alteredScript(tenant))
+}
+
+func alteredScript(scripts []string) []string {
+	altered := append([]string{}, scripts...)
+	altered[len(altered)-1] += " "
+	return altered
+}
+
+func (l *lab) previewsRejected() {
+	t := l.t
+	old := []string{}
+	for _, name := range []string{"001_global", "002_directory", "003_fence", "004_credentials", "005_holds"} {
+		old = append(old, l.previewScript(name))
+	}
+	run(t, l.admin, `SET ROLE forgia_migrator;
+ CREATE SCHEMA forgia;
+ CREATE TABLE forgia.history(version int PRIMARY KEY, checksum text NOT NULL);`+batch("forgia", old[:1])+"RESET ROLE")
+	run(t, l.provision, "INSERT INTO forgia.organizations(id) VALUES(1)")
+	l.seedLogin([]string{l.previewScript("001_organization"), l.previewScript("002_organization")})
+	run(t, l.admin, "REVOKE USAGE ON SCHEMA org_1 FROM forgia_1")
+	for version := 1; version <= len(old); version++ {
+		// Reconstruct successive historical checkpoints in the fixture only.
+		// At 005 the preceding run has already committed 004.
+		sqlText := strings.Replace(batch("forgia", old[:version]), "$migrate$ BEGIN", "$migrate$ DECLARE legacy_holds bigint[]; legacy_resume bigint[]; BEGIN", 1)
+		sqlText = strings.Replace(sqlText, old[3], l.previewScript("before_credentials")+old[3], 1)
+		run(t, l.admin, "SET ROLE forgia_migrator;"+sqlText+"RESET ROLE")
+		expect(t, l.admin, "SELECT count(*) FROM forgia.history", version)
+		denied(t, check(l.app))
+		l.unchanged(globalScripts, organizationScripts)
+	}
+}

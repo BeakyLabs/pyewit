@@ -128,22 +128,23 @@ func (l *lab) initialize() {
 	run(t, l.admin, "ALTER ROLE forgia_migrator NOCREATEROLE")
 	denied(t, l.migrate(globalScripts, organizationScripts))
 	run(t, l.admin, "ALTER ROLE forgia_migrator CREATEROLE")
-	// Upgrade from the actual first migration in both namespaces.
-	run(t, l.admin, "SET ROLE forgia_migrator;"+bootstrap+batch("forgia", globalScripts[:1])+"RESET ROLE")
+	// Block initial key publication, then resume the committed checkpoint.
+	t.Run("initialization", func(t *testing.T) {
+		t.Setenv("FORGIA_KEY_DIR", "")
+		denied(t, l.migrate(globalScripts, organizationScripts))
+	})
 	expect(t, l.admin, "SELECT count(*) FROM forgia.organizations", 0)
-	run(t, l.provision, "INSERT INTO forgia.organizations(id) VALUES(1),(2),(3); SELECT forgia.activate(1)")
-	l.legacy()
-	expect(t, l.admin, "SELECT count(*) FROM org_1.history", 1)
+	run(t, l.admin, "ALTER TABLE forgia.installation ADD CONSTRAINT no_marker CHECK(key_check IS NULL)")
+	denied(t, l.migrate(globalScripts, organizationScripts))
 	denied(t, check(l.app))
-	run(t, l.provision, "SELECT forgia.activate(1); SELECT forgia.activate(2)")
-	done := make(chan error, 2)
-	for range 2 {
-		go func() { done <- l.migrate(globalScripts, organizationScripts) }()
-	}
-	must(t, <-done)
-	must(t, <-done)
+	run(t, l.admin, "ALTER TABLE forgia.installation DROP CONSTRAINT no_marker")
 	l.success()
-	expect(t, l.admin, "SELECT count(*) FROM org_1.history", 2)
+	expect(t, l.admin, "SELECT count(*) FROM information_schema.columns WHERE table_schema='forgia' AND column_name IN ('secret','credential')", 0)
+	run(t, l.provision, "INSERT INTO forgia.organizations(id) VALUES(1),(2),(3); SELECT forgia.activate(1)")
+	run(t, l.provision, "SELECT forgia.activate(1); SELECT forgia.activate(2)")
+	l.concurrent(globalScripts, organizationScripts)
+	l.success()
+	expect(t, l.admin, "SELECT count(*) FROM org_1.history", 1)
 	expect(t, l.admin, "SELECT count(*) FROM forgia.organizations WHERE state='pending' AND id=3 AND sealed IS NULL AND to_regnamespace('org_3') IS NULL AND to_regrole('forgia_3') IS NULL", 1)
 	expect(t, l.app, "SELECT count(*) FROM forgia.directory WHERE state='ready'", 2)
 }
@@ -261,7 +262,6 @@ func TestPostgreSQL(t *testing.T) {
 	l.isolation()
 	l.drift()
 	l.secrets()
-	l.interrupt()
 	l.faults()
 	if *scale {
 		l.benchmark()
@@ -270,22 +270,14 @@ func TestPostgreSQL(t *testing.T) {
 
 func (l *lab) drift() {
 	t := l.t
-	for _, g := range [][]string{{initial}, {initial, directory + " "}} {
-		denied(t, l.migrate(g, organizationScripts))
-		expect(t, l.admin, "SELECT count(*) FROM forgia.history", len(globalScripts))
-	}
+	l.rejectBundle(globalScripts, organizationScripts)
 	run(t, l.admin, "UPDATE forgia.history SET checksum='fault' WHERE version=1")
 	denied(t, check(l.app))
 	denied(t, l.migrate(globalScripts, organizationScripts))
 	_, err := l.admin.Exec("UPDATE forgia.history SET checksum=$1 WHERE version=1", checksums(globalScripts)[0])
 	must(t, err)
-	for _, scripts := range [][]string{{identity}, {identity, creationTime + " "}} {
-		must(t, l.migrate(globalScripts, scripts))
-		expect(t, l.admin, "SELECT count(*) FROM forgia.organizations WHERE state='failed'", 2)
-		l.success()
-	}
 	a := l.login(1)
-	run(t, l.admin, "UPDATE org_1.history SET checksum='fault' WHERE version=2")
+	l.driftA(true)
 	l.success()
 	expect(t, l.app, "SELECT count(*) FROM forgia.directory WHERE id=1 AND state='failed' AND envelope IS NULL", 1)
 	denied(t, a.Ping())
@@ -294,25 +286,14 @@ func (l *lab) drift() {
 		_, err := tx.Exec("UPDATE org_2.records SET value=value+1")
 		return err
 	}))
-	_, err = l.admin.Exec("UPDATE org_1.history SET checksum=$1 WHERE version=2", checksums(organizationScripts)[1])
-	must(t, err)
+	l.driftA(false)
 	l.success()
 	expect(t, a, "SELECT value FROM org_1.records", 11)
 	expect(t, l.admin, "SELECT value FROM org_2.records", 21)
 }
 
-func (l *lab) interrupt() {
-	t := l.t
-	run(t, l.admin, "ALTER TABLE org_1.identity DROP COLUMN created_at; ALTER TABLE org_2.identity DROP COLUMN created_at; DELETE FROM org_1.history WHERE version=2; DELETE FROM org_2.history WHERE version=2")
-	l.interruptAtSecond()
-	expect(t, l.admin, "SELECT count(*) FROM org_1.history", 2)
-	expect(t, l.admin, "SELECT count(*) FROM org_2.history", 1)
-	l.success()
-	expect(t, l.admin, "SELECT count(*) FROM org_2.history", 2)
-}
-
 // Hold the second schema's ledger until the first is committed.
-func (l *lab) interruptAtSecond() {
+func (l *lab) interruptAtSecond(global, tenant []string) {
 	t := l.t
 	lock, err := l.admin.Begin()
 	must(t, err)
@@ -320,7 +301,7 @@ func (l *lab) interruptAtSecond() {
 	_, err = lock.Exec("LOCK org_2.history IN ACCESS EXCLUSIVE MODE")
 	must(t, err)
 	done := make(chan error, 1)
-	go func() { done <- l.migrate(globalScripts, organizationScripts) }()
+	go func() { done <- l.migrate(global, tenant) }()
 	var killed bool
 	for i := 0; i < 150 && !killed; i++ {
 		time.Sleep(20 * time.Millisecond)

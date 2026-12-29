@@ -191,11 +191,11 @@ def integration_suite(binary, env, work, run):
         "./internal/platform",
         cwd=work if instrumented else Path.cwd(),
     )
-    for version in (2, 3, 4, 0):
-        test_cluster(binary, env, work, exe, args, version)
+    for scenario in ("previews", "ordinary", "revoked", ""):
+        test_cluster(binary, env, work, exe, args, scenario)
 
 
-def test_cluster(binary, env, work, exe, args, version):
+def test_cluster(binary, env, work, exe, args, scenario):
     from process import lifecycle, reject
 
     instrumented = "OBSERVED" in env
@@ -208,9 +208,11 @@ def test_cluster(binary, env, work, exe, args, version):
                 FORGIA_DB_TLS="verify-full", FORGIA_DB_CA=tls["FORGIA_DB_CA_FILE"]
             )
         settings["FORGIA_TEST_SERVER"] = str(binary)
-        preview = ["-test.run=^TestUpgrade$", f"-preview={version}"] if version else []
+        upgrade = (
+            ["-test.run=^TestUpgrade$", f"-scenario={scenario}"] if scenario else []
+        )
         result = subprocess.run(
-            [exe, "-postgres", *args, *preview, "-test.timeout=120s"],
+            [exe, "-postgres", *args, *upgrade, "-test.timeout=120s"],
             env=env | settings,
             capture_output=True,
             check=False,
@@ -239,9 +241,15 @@ def test_cluster(binary, env, work, exe, args, version):
                 if match:
                     print(match[1].decode() + ": failed")
             raise RuntimeError("database integration failed")
+        if scenario == "previews":
+            if b"back up the new version" in audit or any(
+                Path(settings["FORGIA_KEY_DIR"]).iterdir()
+            ):
+                raise RuntimeError("unexpected key initialization")
+            return
         if b"back up the new version" not in audit:
             raise RuntimeError("missing backup reminder")
-        if version:
+        if scenario:
             return
         base = env | {
             "FORGIA_KEY_DIR": settings["FORGIA_KEY_DIR"],
