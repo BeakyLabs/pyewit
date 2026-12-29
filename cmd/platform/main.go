@@ -1,11 +1,13 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/FucinaLabs/forgIA/internal/platform"
-	"github.com/FucinaLabs/forgIA/internal/shared"
 )
 
 func main() {
@@ -17,5 +19,15 @@ func main() {
 		fmt.Println("migrations complete")
 		return
 	}
-	os.Exit(shared.Run("platform", platform.Validate))
+	if len(os.Args) != 2 || os.Args[1] != "serve" {
+		fmt.Fprintln(os.Stderr, "expected command: serve")
+		os.Exit(2)
+	}
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	err := platform.Serve(ctx)
+	cancel()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "platform", err)
+		os.Exit(2)
+	}
 }

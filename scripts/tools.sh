@@ -8,3 +8,4 @@ python3 -I scripts/toolchain.py install
 forgia_env quick
 GOPROXY=https://proxy.golang.org go mod download
 go mod verify
+python3 -I scripts/web.py install

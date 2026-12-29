@@ -48,6 +48,23 @@ def check(directory, sha):
         if data("gitleaks-" + mode) != []:
             raise ValueError("unresolved finding")
     verify_security(directory, data("security"))
+    web = data("web-duplication")["statistics"]["total"]
+    if (
+        web["lines"] <= 0
+        or web["sources"] <= 0
+        or not within_limit(web["duplicatedLines"], web["lines"])
+    ):
+        raise ValueError("web duplication")
+    subprocess.run(
+        [
+            "node",
+            "scripts/coverage.mjs",
+            "--verify",
+            str((directory / "web").resolve()),
+        ],
+        cwd="web",
+        check=True,
+    )
 
 
 if __name__ == "__main__":

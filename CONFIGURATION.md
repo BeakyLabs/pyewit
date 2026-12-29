@@ -31,6 +31,12 @@ Copy `.env.example` to a private `.env` with mode 0600 or export variables from 
 
 Use normalized absolute container paths below root. Keep volume targets distinct from executables and secrets. Never supply host credentials as paths. Missing settings, invalid paths or an unsupported command cause startup failure. Check service logs and the name of the setting. Platform packages run `migrate` in a temporary container and `serve` in the permanent container using the same image tag. Other services accept only `serve`.
 
+## Web interface
+
+The Platform image includes the compiled interface and sets `FORGIA_WEB_ADDRESS=:8080`. The Compose packages publish no ports. Keep this development service on an isolated network. For a direct local binary, use the repository root with a built `web/dist`, set `FORGIA_WEB_ADDRESS=127.0.0.1:8080` and provide the normal database configuration. Startup requires successful database validation and a usable listener. The other processes have no UI.
+
+Only the anonymous page, bundled assets and license files are available. The process serves static files from its trusted image. Do not mount writable content over `/web/dist`. A browser stores non-sensitive preferences in host cookies for up to a year. They apply across tabs and ports on that host. Cookies provide no identity or permissions. Clear the site's cookies to return to defaults.
+
 ## PostgreSQL
 
 Use one dedicated, fresh PostgreSQL 17 cluster and database named `forgia`. Require SCRAM authentication for TCP clients, UTF-8 and trusted administrator access. Keep the cluster, credential files, logs and volumes private. Never enable parameter or statement logging for secret-bearing operations. This preview supports synthetic installations only. Use an empty bootstrapped database or a verified installation of the consolidated baseline. Older experimental databases require [separate assessment](#incompatible-experimental-databases).

@@ -109,6 +109,7 @@ def ranges(root):
 def clean_preflight(root):
     """Run the full positive path once, outside the regular negative suite."""
     git_lab.clone(Path.cwd(), root)
+    command(root, "python3", "-I", "scripts/web.py", "install")
     git(root, "config", "user.name", "Local range probe")
     git(root, "config", "user.email", "fixture@example.invalid")
     base = git(root, "rev-parse", "HEAD")

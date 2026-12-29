@@ -55,6 +55,12 @@ def exercise(repo, remote, home):
 
     boundaries()
     capture(linked, ["scripts/setup.sh"], env=env, case="environment")
+    capture(
+        linked,
+        ["/bin/sh", "-ec", ". ./scripts/env.sh; forgia_env quick; scripts/build.sh"],
+        env=env,
+        case="environment",
+    )
     for caller, sibling in ((repo, linked), (linked, repo)):
         boundaries()
         before = snapshot(sibling)

@@ -1,0 +1,21 @@
+{
+  "compilerOptions": {
+    "module": "ESNext",
+    "target": "ES2023",
+    "moduleResolution": "Bundler",
+    "allowImportingTsExtensions": true,
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "noUncheckedIndexedAccess": true,
+    "types": ["vite/client", "node"],
+    "paths": {
+      "~/*": ["./app/*"],
+      "#shared/*": ["./shared/*"],
+      "#entry": ["./app/AppWelcome.vue"]
+    }
+  },
+  "include": ["app", "shared", "tests", "scripts", "*.ts"]
+}

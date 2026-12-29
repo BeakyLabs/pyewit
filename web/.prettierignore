@@ -1,0 +1,7 @@
+dist
+dist-lab
+dist-coverage
+test-results
+package-lock.json
+public
+.nuxt-ui

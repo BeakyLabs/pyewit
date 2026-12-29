@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 from postgres import IMAGE, database, docker, inspect, reclaim, sql
-from process import check_migrations
+from process import check_migrations, check_site
 
 MIGRATOR = "forgia-migrator"
 PACKAGES = {
@@ -119,7 +119,11 @@ def verify(package, directory, values, external=None):
                 and (
                     item["State"]["Health"]["Status"] == "healthy"
                     if name == "postgres"
-                    else f"{name} started (process only)"
+                    else (
+                        "platform started "
+                        if name == "platform"
+                        else f"{name} started (process only)"
+                    )
                     in compose("logs", name).stdout
                 )
                 for name, item in snapshot.items()
@@ -213,6 +217,10 @@ def verify(package, directory, values, external=None):
             audit_network(first)
             db = first["postgres"]["Id"]
         if db:
+            address = next(
+                iter(first["platform"]["NetworkSettings"]["Networks"].values())
+            )["IPAddress"]
+            check_site(address, 8080)
             require(
                 first["platform"]["Config"]["User"] == "65532:65532"
                 and first[MIGRATOR]["Image"] == first["platform"]["Image"],

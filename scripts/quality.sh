@@ -45,6 +45,9 @@ quick() {
   actionlint .github/workflows/*.yml
   stage=duplication
   python3 tests/metrics.py --quick
+  stage=web
+  forgia_web_env
+  (cd web && npm run check)
 }
 
 intermediate() {
@@ -79,6 +82,8 @@ case "${1:-}" in
     git rev-parse HEAD > reports/commit.txt
     shift
     intermediate "$@"
+    stage=browser
+    (cd web && npm run lab && npm test && npm run coverage)
     stage=coverage
     python3 tests/postgres.py
     python3 tests/metrics.py

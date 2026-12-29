@@ -137,7 +137,7 @@ def check_targets(report, expected):
 
 
 IMAGES = ("forgia", "forgia-gateway", "forgia-runner", "forgia-sandbox-manager")
-REQUIRED = {"osv-module", "govulncheck-source", "opengrep-source"} | {
+REQUIRED = {"osv-module", "osv-web", "govulncheck-source", "opengrep-source"} | {
     f"trivy-{tag}" for tag in IMAGES
 }
 
@@ -149,10 +149,29 @@ def report_path(directory, name):
 def assessment(name, status, raw):
     scanner, target = name.split("-", 1)
     blocked = evaluate(scanner, status, raw.decode("utf-8"))
+    if scanner == "osv":
+        expected = "npm" if target == "web" else "Go"
+        if not any(
+            pkg["package"]["ecosystem"] == expected
+            for result in json.loads(raw)["results"]
+            for pkg in result["packages"]
+        ):
+            raise ValueError("unexpected ecosystem")
     if scanner == "opengrep":
         tracked = (
             subprocess.check_output(
-                ["git", "ls-files", "-z", "--", "*.go", "*.py"], text=True
+                [
+                    "git",
+                    "ls-files",
+                    "-z",
+                    "--",
+                    "*.go",
+                    "*.py",
+                    "web/*.ts",
+                    "web/*.mjs",
+                    "web/*.vue",
+                ],
+                text=True,
             )
             .rstrip("\0")
             .split("\0")
@@ -196,6 +215,21 @@ def commands():
             "go.mod",
         ],
     )
+    yield (
+        "osv",
+        "web",
+        [
+            "osv-scanner",
+            "scan",
+            "source",
+            "--format",
+            "json",
+            "--all-vulns",
+            "--all-packages",
+            "--lockfile",
+            "web/package-lock.json",
+        ],
+    )
     yield "govulncheck", "source", ["govulncheck", "-json", "./..."]
     yield (
         "opengrep",
@@ -211,6 +245,7 @@ def commands():
             "internal",
             "scripts",
             "tests",
+            "web",
         ],
     )
     for tag in IMAGES:

@@ -26,6 +26,12 @@ jobs:
       - name: Scan complete Git history
         if: github.event_name == 'schedule'
         run: scripts/secrets.sh history
+      - name: Install Chromium for browser checks
+        if: github.event_name != 'schedule'
+        run: |
+          . ./scripts/env.sh
+          forgia_web_env
+          web/node_modules/.bin/playwright install --with-deps chromium --only-shell
       - name: Preflight including negative fixtures
         if: github.event_name != 'schedule'
         env:

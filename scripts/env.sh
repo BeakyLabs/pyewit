@@ -13,3 +13,9 @@ forgia_env() {
   export GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=''
   export GOPROXY=off GONOPROXY=none GOVCS='*:off'
 }
+
+forgia_web_env() {
+  web_bin=$(python3 -I scripts/web.py check) || exit 1
+  export JITI_FS_CACHE=false
+  export PATH="$web_bin:$PATH"
+}

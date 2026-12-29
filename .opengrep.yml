@@ -21,3 +21,15 @@ rules:
     severity: ERROR
     message: Pass an argument vector without a shell.
     pattern: subprocess.$F(..., shell=True, ...)
+  - id: forgia-web-html
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: Render untrusted values as text.
+    pattern: $E.innerHTML = $VALUE
+  - id: forgia-web-raw-template
+    languages: [generic]
+    paths:
+      include: ["*.vue"]
+    severity: ERROR
+    message: Render text through Vue bindings.
+    pattern-regex: '\bv-html\s*='

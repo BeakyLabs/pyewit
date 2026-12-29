@@ -234,6 +234,16 @@ def verify(root, cold):
         flush=True,
     )
     broken_tools(repo, run, prefix)
+    link = repo / "web/node_modules"
+    require(
+        link.is_symlink() and link.resolve().is_relative_to(home),
+        "npm tree outside test home",
+    )
+    receipt_web = link.resolve().parent / "receipt"
+    saved_web = receipt_web.read_bytes()
+    receipt_web.write_text("invalid")
+    run("scripts/doctor.sh", failure="Web tools unavailable")
+    receipt_web.write_bytes(saved_web)
     exercise_git(repo, remote, run)
     hook_boundary.exercise(repo, remote, home)
     worktrees(root, repo, home, run, prefix)

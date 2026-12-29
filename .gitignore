@@ -5,3 +5,8 @@
 __pycache__/
 *.pyc
 /.quality-*/
+
+/web/node_modules
+/web/dist*/
+/web/.nuxt-ui/
+/web/test-results/

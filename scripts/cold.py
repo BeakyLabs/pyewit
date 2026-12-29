@@ -10,6 +10,7 @@ from pathlib import Path
 # policy tests, and source discovery. Include the harness itself and CI wiring.
 TREES = (
     b"scripts/",
+    b"web/",
     b".githooks/",
     b"tests/",
     b"cmd/",

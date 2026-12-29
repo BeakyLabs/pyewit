@@ -1,5 +1,6 @@
 """Offline command checks plus full lifecycle against the preflight database."""
 
+import http.client
 import select
 import subprocess
 from pathlib import Path
@@ -37,6 +38,28 @@ def check_migrations(image):
         raise RuntimeError("experimental migration bundle")
 
 
+def check_site(host, port):
+    connection = http.client.HTTPConnection(host, port, timeout=4)
+    try:
+        for path, status in (
+            ("/", 200),
+            ("/favicon.svg", 200),
+            ("/lab", 404),
+            ("/api/identity", 404),
+        ):
+            connection.request("GET", path)
+            response = connection.getresponse()
+            body = response.read()
+            if (
+                response.status != status
+                or path == "/"
+                and body != Path("web/dist/index.html").read_bytes()
+            ):
+                raise RuntimeError("unexpected web bundle")
+    finally:
+        connection.close()
+
+
 def lifecycle(binary, role, env):
     with subprocess.Popen(
         [binary, "serve"],
@@ -49,11 +72,18 @@ def lifecycle(binary, role, env):
             if not select.select([process.stdout], [], [], 10)[0]:
                 raise RuntimeError(f"{role} startup timeout")
             first = process.stdout.readline()
+            ready = f"{role} started (process only)\n"
+            if role == "platform":
+                host, port = first.removeprefix("platform started ").strip().split(":")
+                if host != "127.0.0.1" or not port.isdecimal():
+                    raise RuntimeError("unexpected listener")
+                ready = f"platform started {host}:{port}\n"
+                check_site(host, int(port))
             process.terminate()
             out, err = process.communicate(timeout=10)
             if (process.returncode, first, out, err) != (
                 0,
-                f"{role} started (process only)\n",
+                ready,
                 f"{role} stopped\n",
                 "",
             ):
@@ -83,7 +113,7 @@ def exercise(directory, extra=None):
             )
         else:
             lifecycle(binary, role, env)
-        for args in [[], ["serve", "extra"], ["migrate", "extra"]]:
+        for args in [[], ["unknown"], ["serve", "extra"], ["migrate", "extra"]]:
             reject(binary, args, env, "serve")
         if role != "platform":
             reject(binary, ["migrate"], env, "serve")

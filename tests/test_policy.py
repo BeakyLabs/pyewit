@@ -63,11 +63,25 @@ def go_messages():
 
 def security_fixture(directory):
     tracked = subprocess.check_output(
-        ["git", "ls-files", "-z", "--", "*.go", "*.py"], text=True
+        [
+            "git",
+            "ls-files",
+            "-z",
+            "--",
+            "*.go",
+            "*.py",
+            "web/*.ts",
+            "web/*.mjs",
+            "web/*.vue",
+        ],
+        text=True,
     ).split("\0")[:-1]
     if not tracked:
         raise ValueError("security fixture requires tracked Go or Python files")
+    npm = source([package("LOW")])
+    npm["results"][0]["packages"][0]["package"]["ecosystem"] = "npm"
     reports = {
+        "osv-web": (1, json.dumps(npm)),
         "osv-module": (1, json.dumps(source([package("LOW")]))),
         "govulncheck-source": (0, "\n".join(map(json.dumps, go_messages()))),
         "opengrep-source": (

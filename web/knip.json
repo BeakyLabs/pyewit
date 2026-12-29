@@ -1,0 +1,16 @@
+{
+  "entry": [
+    "app/main.ts",
+    "tests/lab/AppLab.vue",
+    "scripts/*.{mjs,ts}",
+    "tests/*.spec.ts"
+  ],
+  "project": [
+    "app/**/*.{ts,vue,css}",
+    "shared/**/*.ts",
+    "tests/**/*.{ts,vue}",
+    "scripts/*.{mjs,ts}",
+    "*.ts",
+    "*.mjs"
+  ]
+}

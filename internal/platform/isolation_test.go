@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -41,7 +42,7 @@ func (l *lab) startServer() func() {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	t.Cleanup(cancel)
 	cmd := exec.CommandContext(ctx, file, "serve")
-	cmd.Env = []string{"FORGIA_DB_PASSWORD=" + os.Getenv("FORGIA_APP_PASSWORD")}
+	cmd.Env = []string{"FORGIA_WEB_ADDRESS=127.0.0.1:0", "FORGIA_DB_PASSWORD=" + os.Getenv("FORGIA_APP_PASSWORD")}
 	for _, key := range []string{"FORGIA_DB_ADDRESS", "FORGIA_DB_TLS", "FORGIA_DB_CA", "FORGIA_KEY_DIR", "OBSERVED", "GOCOVERDIR"} {
 		if value, ok := os.LookupEnv(key); ok {
 			cmd.Env = append(cmd.Env, key+"="+value)
@@ -52,7 +53,7 @@ func (l *lab) startServer() func() {
 	must(t, cmd.Start())
 	first, err := bufio.NewReader(pipe).ReadString('\n')
 	must(t, err)
-	if first != "platform started (process only)\n" {
+	if !strings.HasPrefix(first, "platform started 127.0.0.1:") {
 		t.Fatal("server unavailable")
 	}
 	return func() { must(t, cmd.Process.Signal(syscall.SIGTERM)); must(t, cmd.Wait()) }

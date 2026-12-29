@@ -292,7 +292,14 @@ def test_cluster(binary, env, work, exe, args, scenario):
             env=env | settings | {"FORGIA_TEST_RESTORE": "yes"},
             check=True,
         )
-        lifecycle(binary, "platform", app)
+        reject(
+            binary,
+            ["serve"],
+            app | {"FORGIA_WEB_ADDRESS": "invalid"},
+            "FORGIA_WEB_ADDRESS",
+        )
+        reject(binary, ["serve"], app, "FORGIA_WEB_ADDRESS")
+        lifecycle(binary, "platform", app | {"FORGIA_WEB_ADDRESS": "127.0.0.1:0"})
         sql(db, "GRANT USAGE ON SCHEMA org_2 TO forgia_1")
         reject(binary, ["migrate"], migrate, "database")
         reject(binary, ["serve"], app, "database")

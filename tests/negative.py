@@ -186,7 +186,7 @@ def lock_wait():
 
 
 def defects(root):
-    for path in ["cmd", "internal", "compose"]:
+    for path in ["cmd", "internal", "compose", "web/dist"]:
         shutil.copytree(path, root / path)
     for name in ["go.mod", "go.sum", ".golangci.yml"]:
         shutil.copy(name, root)
