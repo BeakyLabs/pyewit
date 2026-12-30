@@ -96,9 +96,9 @@ case "${1:-}" in
     export FORGIA_VERSION=0.3.0
     stage=images
     scripts/images.sh
-    if [ -n "${FORGIA_IMAGE_OUTPUT:-}" ]; then
-      python3 -m scripts.distribution snapshot "$FORGIA_IMAGE_OUTPUT"
-    fi
+    python3 -m scripts.distribution snapshot reports
+    scripts/images.sh
+    python3 -m scripts.distribution compare reports
     stage=compose
     python3 tests/compose.py
     stage=scanners

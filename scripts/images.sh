@@ -28,7 +28,9 @@ for role in platform gateway runner sandboxmanager; do
     *) image="forgia-$role" ;;
   esac
   touch -d "@$epoch" "bin/$role" "bin/$role.tar"
-  docker build --provenance=false --build-arg SOURCE_DATE_EPOCH="$epoch" \
+  # COPY cache keys ignore source mtimes. Also normalize directories created by BuildKit.
+  docker buildx build --no-cache --output type=docker,rewrite-timestamp=true \
+    --provenance=false --build-arg SOURCE_DATE_EPOCH="$epoch" \
     --build-arg REVISION="$revision" --build-arg VERSION="0.3.0-dev.$revision" \
     --build-arg IMAGE="$image" --build-arg ROLE="$role" -t "$FORGIA_IMAGE_PREFIX/$image:$FORGIA_VERSION" .
 done

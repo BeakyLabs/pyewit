@@ -156,7 +156,7 @@ def pack(folder, sha):
         platform.system() == "Linux" and arch == os.environ.get("NATIVE_ARCH", arch),
         "unexpected runner",
     )
-    before = json.loads((folder.parent / "tested-ids.json").read_text())
+    before = json.loads(Path("reports/tested-ids.json").read_text())
     require(snapshot() == before, "image changed during preflight")
     folder.mkdir(parents=True, exist_ok=False)
     for image in IMAGES:
@@ -243,7 +243,14 @@ def main():
     sha = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     folder = Path(directory)
     if mode == "snapshot":
-        (folder.parent / "tested-ids.json").write_bytes(encode(snapshot()))
+        (folder / "tested-ids.json").write_bytes(encode(snapshot()))
+        return
+    if mode == "compare":
+        require(
+            snapshot() == json.loads((folder / "tested-ids.json").read_text()),
+            "image changed on rebuild",
+        )
+        print("identical image IDs on uncached rebuild", sha)
         return
     if mode == "pack":
         pack(folder, sha)
