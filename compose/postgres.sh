@@ -22,7 +22,12 @@ if [ ! -e cluster ]; then
   # BOOTSTRAP
 else
   check . 700
-  check cluster 700
+  # Older official root entrypoints created PGDATA as 999:0, still owner-only.
+  test -d cluster && test ! -L cluster || exit 1
+  case "$(stat -c '%u:%g:%a' cluster)" in
+    999:999:700|999:0:700) ;;
+    *) exit 1 ;;
+  esac
   test -f cluster/PG_VERSION && test ! -L cluster/PG_VERSION || exit 1
   test "$(cat cluster/PG_VERSION)" = 17
   for role in app migrator; do

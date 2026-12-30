@@ -161,6 +161,8 @@ def faults(compose, project, db):
     for store, damage, repair in [
         ("forgiakeys", "mv *.key offline", "test ! -e *.key; mv offline keyname"),
         ("forgiakeys", "chmod 755 .", "chmod 700 ."),
+        ("postgresdata", "chmod 750 cluster", "chmod 700 cluster"),
+        ("postgresdata", "chown 0 cluster", "chown 999 cluster"),
         ("appauth", "mv password offline", "test ! -e password; mv offline password"),
         ("migratorauth", "chmod 644 password", "chmod 640 password"),
         (
@@ -178,6 +180,8 @@ def faults(compose, project, db):
             require(result.returncode == 1, "damaged storage accepted")
         compose("down")
         volume(project, store, repair.replace("keyname", key))
+    # Preserve the owner-only group mapping used by the previous bind package.
+    volume(project, "postgresdata", "chgrp 0 cluster")
 
 
 def configuration(compose, values, services, base, directory, clean):
