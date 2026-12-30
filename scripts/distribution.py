@@ -2,6 +2,7 @@
 
 import gzip
 import http.client
+import io
 import json
 import os
 import platform
@@ -43,9 +44,26 @@ def annotations(sha, image):
     }
 
 
-def native(archive, sha, arch, image, image_id):
-    # Never extract an artifact to the filesystem or execute imported code.
+def blobpath(value):
+    require(re.fullmatch("sha256:[0-9a-f]{64}", value), "bad digest")
+    return "blobs/sha256/" + value[7:]
+
+
+def native(
+    archive,
+    sha,
+    arch,
+    image,
+    *,
+    version="0.3.0",
+    target=None,
+    evidence=None,
+    epoch=None,
+):
+    """Check both Docker's load instructions and the exact OCI bytes to promote."""
     with tarfile.open(archive, "r:") as saved:
+        names = saved.getnames()
+        require(len(names) == len(set(names)), "duplicate archive entry")
 
         def read(name):
             item = saved.getmember(name)
@@ -55,12 +73,45 @@ def native(archive, sha, arch, image, image_id):
             )
             return saved.extractfile(item).read()
 
+        def blob(desc, media):
+            raw = read(blobpath(desc["digest"]))
+            require(
+                descriptor(raw, media).items() <= desc.items(), "invalid descriptor"
+            )
+            require(not ({"urls", "data"} & desc.keys()), "unexpected blob source")
+            return raw
+
         (row,) = json.loads(read("manifest.json"))
         (tag,) = row["RepoTags"]
-        require(tag.endswith("/" + image + ":0.3.0"), "wrong image")
-        raw = read(row["Config"])
+        require(tag.endswith("/" + image + ":" + version), "wrong image")
+        (ref,) = json.loads(read("index.json"))["manifests"]
+        if target is not None:
+            require(
+                tag in (target, "docker.io/" + target)
+                and ref["annotations"]["io.containerd.image.name"] == tag,
+                "unexpected load target",
+            )
+        data = blob(ref, MANIFEST)
+        manifest = json.loads(data)
+        require(
+            set(manifest) == {"schemaVersion", "mediaType", "config", "layers"}
+            and manifest["schemaVersion"] == 2
+            and manifest["mediaType"] == MANIFEST,
+            "wrong manifest",
+        )
+        raw = blob(manifest["config"], OCI + "config.v1+json")
+        require(row["Config"] == blobpath(digest(raw)), "unverified config")
         config = json.loads(raw)
         cfg = config["config"]
+        if evidence is not None:
+            evidence.update(
+                manifest=digest(data),
+                config=digest(raw),
+                runtime=digest(encode(cfg)),
+                history=[digest(encode(item)) for item in config["history"]],
+                diff_ids=[],
+                timestamps=[],
+            )
         require(
             config["os"] == "linux"
             and config["architecture"] == arch
@@ -74,33 +125,34 @@ def native(archive, sha, arch, image, image_id):
             "wrong runtime",
         )
         require(cfg["Labels"] == annotations(sha, image), "wrong image metadata")
-        # Classic Docker reports the config ID, containerd the manifest ID.
-        if digest(raw) != image_id:
-            manifest = read("blobs/sha256/" + image_id.split(":")[1])
-            require(
-                digest(manifest) == image_id
-                and json.loads(manifest)["config"]["digest"] == digest(raw),
-                "unverified config",
-            )
         contents = [raw]
-        layers = []
-        for path, diff in zip(row["Layers"], config["rootfs"]["diff_ids"], strict=True):
-            layer = read(path)
-            if layer.startswith(b"\x1f\x8b"):
-                layer = gzip.decompress(layer)
-            require(digest(layer) == diff, "layer changed")
-            blob = gzip.compress(layer, compresslevel=6, mtime=0)
-            layers.append(descriptor(blob, OCI + "layer.v1.tar+gzip"))
-            contents.append(blob)
-        require(layers, "missing layers")
-        return encode(
-            {
-                "schemaVersion": 2,
-                "mediaType": MANIFEST,
-                "config": descriptor(raw, OCI + "config.v1+json"),
-                "layers": layers,
-            }
-        ), contents
+        for path, diff, desc in zip(
+            row["Layers"], config["rootfs"]["diff_ids"], manifest["layers"], strict=True
+        ):
+            require(path == blobpath(desc["digest"]), "wrong layer path")
+            compressed = blob(desc, OCI + "layer.v1.tar+gzip")
+            limit = 128 * 1024 * 1024
+            with gzip.GzipFile(fileobj=io.BytesIO(compressed)) as stream:
+                layer = stream.read(limit)
+            require(len(layer) < limit, "oversized layer")
+            actual = digest(layer)
+            if evidence is not None:
+                evidence["diff_ids"].append(actual)
+            require(actual == diff, "layer changed")
+            if epoch is not None:
+                with tarfile.open(fileobj=io.BytesIO(layer), mode="r:") as entries:
+                    times = [entry.mtime for entry in entries]
+                if evidence is not None:
+                    evidence["timestamps"].append(digest(encode(times)))
+                require(times and max(times) <= epoch, "layer timestamp after commit")
+            contents.append(compressed)
+        require(len(contents) > 1, "missing layers")
+        return data, contents
+
+
+def verify_id(image_id, data, blobs):
+    # Classic Docker identifies the config, containerd the single-image manifest.
+    require(image_id in (digest(data), digest(blobs[0])), "unexpected image ID")
 
 
 def bundle(folder, sha):
@@ -115,7 +167,9 @@ def bundle(folder, sha):
             require(
                 record["archive"] == digest(archive.read_bytes()), "archive changed"
             )
-            data, blobs = native(archive, sha, arch, image, record["id"])
+            data, blobs = native(archive, sha, arch, image)
+            verify_id(record["id"], data, blobs)
+            require(record["manifest"] == digest(data), "untested manifest")
             platforms.append(
                 descriptor(data, MANIFEST)
                 | {"platform": {"os": "linux", "architecture": arch}}
@@ -150,25 +204,60 @@ def snapshot():
     }
 
 
-def pack(folder, sha):
+def native_arch():
     arch = {"x86_64": "amd64", "aarch64": "arm64"}[platform.machine()]
     require(
         platform.system() == "Linux" and arch == os.environ.get("NATIVE_ARCH", arch),
         "unexpected runner",
     )
-    before = json.loads(Path("reports/tested-ids.json").read_text())
-    require(snapshot() == before, "image changed during preflight")
-    folder.mkdir(parents=True, exist_ok=False)
+    return arch
+
+
+def tested_images(sha):
+    reports = Path("reports")
+    before = json.loads((reports / "tested-ids.json").read_text())
+    first, second = [
+        json.loads((reports / f"images-{n}.json").read_text()) for n in (1, 2)
+    ]
+    require(
+        first == second
+        and first["revision"] == sha
+        and first["stage"] == "complete"
+        and set(first["images"]) == set(IMAGES)
+        and {k: v["id"] for k, v in first["images"].items()} == before,
+        "unverified rebuild",
+    )
+    return first["images"]
+
+
+def checked_images(sha):
+    images = tested_images(sha)
+    require(
+        snapshot() == {k: v["id"] for k, v in images.items()},
+        "image changed during preflight",
+    )
+    return images
+
+
+def pack(folder, sha):
+    arch = native_arch()
+    tested = checked_images(sha)
     for image in IMAGES:
-        tag = os.environ["FORGIA_IMAGE_PREFIX"] + "/" + image + ":0.3.0"
-        image_id = before[image]
+        record = tested[image]
         archive = folder / (image + ".tar")
-        subprocess.run(["docker", "image", "save", "-o", archive, tag], check=True)
-        data, _ = native(archive, sha, arch, image, image_id)
+        data, blobs = native(archive, sha, arch, image)
+        verify_id(record["id"], data, blobs)
+        require(record["manifest"] == digest(data), "untested manifest")
         (folder / (image + ".json")).write_bytes(
-            encode({"id": image_id, "archive": digest(archive.read_bytes())})
+            encode(
+                {
+                    "id": record["id"],
+                    "archive": digest(archive.read_bytes()),
+                    "manifest": digest(data),
+                }
+            )
         )
-        print("verified", sha, image, arch, image_id, digest(data))
+        print("verified", sha, image, arch, record["id"], digest(data))
 
 
 def promote(images, sha, clients, check):
@@ -242,15 +331,9 @@ def main():
     mode, directory = sys.argv[1:]
     sha = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     folder = Path(directory)
-    if mode == "snapshot":
-        (folder / "tested-ids.json").write_bytes(encode(snapshot()))
-        return
-    if mode == "compare":
-        require(
-            snapshot() == json.loads((folder / "tested-ids.json").read_text()),
-            "image changed on rebuild",
-        )
-        print("identical image IDs on uncached rebuild", sha)
+    if mode == "check":
+        require(folder == Path("reports"), "unexpected reports directory")
+        checked_images(sha)
         return
     if mode == "pack":
         pack(folder, sha)

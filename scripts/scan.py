@@ -199,6 +199,17 @@ def verify_security(directory, summary):
             raise ValueError(f"{name}: inconsistent or blocked report")
 
 
+def verify_scanned(report, image):
+    metadata = report["Metadata"]
+    if (
+        "sha256:" + hashlib.sha256(report["ArtifactName"].encode()).hexdigest()
+        != image["target"]
+        or metadata["ImageID"] != image["id"]
+        or metadata["DiffIDs"] != image["diff_ids"]
+    ):
+        raise ValueError("unexpected Trivy image")
+
+
 def commands():
     yield (
         "osv",
@@ -288,8 +299,12 @@ def main():
             results[name]["exit_code"] = task.returncode
             raw = output.read_bytes()
             results[name]["sha256"] = hashlib.sha256(raw).hexdigest()
-            if scanner == "trivy" and json.loads(raw)["ArtifactName"] != args[-1]:
-                raise ValueError("unexpected Trivy target")
+            if scanner == "trivy":
+                tested = json.loads((directory / "images-2.json").read_text())
+                report = json.loads(raw)
+                if report["ArtifactName"] != args[-1]:
+                    raise ValueError("unexpected Trivy target")
+                verify_scanned(report, tested["images"][target])
             results[name] = assessment(name, task.returncode, raw)
         except (
             OSError,

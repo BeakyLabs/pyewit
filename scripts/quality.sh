@@ -95,14 +95,14 @@ case "${1:-}" in
     export FORGIA_IMAGE_PREFIX="localhost/forgia-test-$(python3 -c 'import secrets; print(secrets.token_hex(8))')"
     export FORGIA_VERSION=0.3.0
     stage=images
-    scripts/images.sh
-    python3 -m scripts.distribution snapshot reports
-    scripts/images.sh
-    python3 -m scripts.distribution compare reports
+    scripts/images.sh --double
+    python3 -m scripts.distribution check reports
     stage=compose
     python3 tests/compose.py
+    python3 -m scripts.distribution check reports
     stage=scanners
     python3 scripts/scan.py
+    python3 -m scripts.distribution check reports
     stage=reports
     python3 tests/reports.py
     if [ -n "${FORGIA_IMAGE_OUTPUT:-}" ]; then

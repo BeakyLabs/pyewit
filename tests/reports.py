@@ -17,7 +17,8 @@ from metrics import (
 )
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from scripts.scan import verify_security
+from scripts.distribution import tested_images
+from scripts.scan import verify_scanned, verify_security
 
 
 def reject_credentials(directory):
@@ -48,6 +49,8 @@ def check(directory, sha):
         if data("gitleaks-" + mode) != []:
             raise ValueError("unresolved finding")
     verify_security(directory, data("security"))
+    for image, record in tested_images(sha).items():
+        verify_scanned(data("trivy-" + image), record)
     web = data("web-duplication")["statistics"]["total"]
     if (
         web["lines"] <= 0

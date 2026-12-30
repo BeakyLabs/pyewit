@@ -1,5 +1,6 @@
 """Offline publication policy. All artifacts, events and registries are local fixtures."""
 
+import gzip
 import io
 import json
 import re
@@ -17,15 +18,21 @@ SHA = "1" * 64
 TAG = "0.3.0-dev." + SHA
 
 
-def fixture(root, arch, image, layer=b"test"):
+def fixture(root, arch, image, layer=None, *, content=b"test", mtime=1):
     root.mkdir(exist_ok=True)
     tag = f"localhost/fixture/{image}:0.3.0"
-    row = {"RepoTags": [tag], "Config": "config", "Layers": ["data"]}
+    raw = io.BytesIO()
+    with tarfile.open(fileobj=raw, mode="w") as data:
+        file = tarfile.TarInfo("forgia")
+        file.size = len(content)
+        file.mtime = mtime
+        data.addfile(file, io.BytesIO(content))
     config = dist.encode(
         {
             "os": "linux",
             "architecture": arch,
-            "rootfs": {"diff_ids": [dist.digest(b"test")]},
+            "history": [{"created_by": "fixture"}],
+            "rootfs": {"diff_ids": [dist.digest(raw.getvalue())]},
             "config": {
                 "User": "65532:65532",
                 "Entrypoint": ["/forgia"],
@@ -34,21 +41,42 @@ def fixture(root, arch, image, layer=b"test"):
             },
         }
     )
+    compressed = gzip.compress(layer or raw.getvalue(), mtime=0)
+    manifest = dist.encode(
+        {
+            "schemaVersion": 2,
+            "mediaType": dist.MANIFEST,
+            "config": dist.descriptor(config, dist.OCI + "config.v1+json"),
+            "layers": [dist.descriptor(compressed, dist.OCI + "layer.v1.tar+gzip")],
+        }
+    )
+    index = {"manifests": [dist.descriptor(manifest, dist.MANIFEST)]}
+    index["manifests"][0]["annotations"] = {"io.containerd.image.name": tag}
+    cfg = dist.blobpath(dist.digest(config))
+    path_layer = dist.blobpath(dist.digest(compressed))
+    row = {"RepoTags": [tag], "Config": cfg, "Layers": [path_layer]}
     path = root / (image + ".tar")
     with tarfile.open(path, "w") as archive:
         for name, value in [
             ("manifest.json", dist.encode([row])),
-            ("config", config),
-            ("data", layer),
+            ("index.json", dist.encode(index)),
+            (dist.blobpath(dist.digest(manifest)), manifest),
+            (cfg, config),
+            (path_layer, compressed),
         ]:
             info = tarfile.TarInfo(name)
             info.size = len(value)
             archive.addfile(info, io.BytesIO(value))
     (root / (image + ".json")).write_bytes(
         dist.encode(
-            {"id": dist.digest(config), "archive": dist.digest(path.read_bytes())}
+            {
+                "id": dist.digest(config),
+                "archive": dist.digest(path.read_bytes()),
+                "manifest": dist.digest(manifest),
+            }
         )
     )
+    return path
 
 
 class Memory:

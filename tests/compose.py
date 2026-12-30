@@ -251,7 +251,8 @@ def verify(package, directory, values, builds, external=None):
             if name != "postgres":
                 labels = item["Config"]["Labels"]
                 require(
-                    item["Image"] != first[name]["Image"]
+                    item["Image"] == tested[IMAGES[name]]
+                    and item["Image"] != first[name]["Image"]
                     and labels["org.opencontainers.image.revision"] == revision
                     and labels["org.opencontainers.image.version"]
                     == "0.3.0-dev." + revision,
@@ -321,6 +322,7 @@ if __name__ == "__main__":
     version = os.environ["FORGIA_VERSION"]
     isolated_prefix = "localhost/forgia-update-" + secrets.token_hex(8)
     config = {"FORGIA_IMAGE_PREFIX": isolated_prefix, "FORGIA_VERSION": "develop"}
+    tested = json.loads(Path("reports/tested-ids.json").read_text())
     builds = {}
     try:
         for role, image in IMAGES.items():
