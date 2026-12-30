@@ -67,7 +67,7 @@ def secrets(root):
 
 def lint_and_modules(root):
     # Exercise the actual gates in a repository with no custom hook configuration.
-    for name in ("cmd", "internal", "scripts", "tests", ".github"):
+    for name in ("cmd", "internal", "scripts", "tests", ".github", "compose"):
         shutil.copytree(name, root / name, ignore=shutil.ignore_patterns("__pycache__"))
     for name in (
         "go.mod",
@@ -81,6 +81,13 @@ def lint_and_modules(root):
     git_lab.initialize(root)
     command(root, "git", "config", "user.name", "Local quality probe")
     command(root, "git", "config", "user.email", "fixture@example.invalid")
+    package = root / "compose/full.yaml"
+    correct = package.read_bytes()
+    package.write_bytes(correct + b"# unexpected drift\n")
+    output = command(root, "scripts/quality.sh", "quick", fail=True)
+    if "Outdated Compose package" not in output:
+        raise RuntimeError("Compose drift not detected")
+    package.write_bytes(correct)
     config = root / ".golangci.yml"
     original = config.read_text()
     # A deliberately unmatched path triggers one configuration warning and

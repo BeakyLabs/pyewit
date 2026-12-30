@@ -2,7 +2,10 @@
 !bin/
 bin/*
 !bin/platform
-!bin/storage.tar
+!bin/platform.tar
+!bin/gateway.tar
+!bin/runner.tar
+!bin/sandboxmanager.tar
 !bin/gateway
 !bin/runner
 !bin/sandboxmanager

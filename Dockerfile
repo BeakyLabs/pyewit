@@ -1,6 +1,5 @@
 ARG ROLE=platform
 FROM scratch AS platform
-ADD bin/storage.tar /
 COPY --chmod=a=rX web/dist/ /web/dist/
 ENV FORGIA_WEB_ADDRESS=:8080
 FROM scratch AS gateway
@@ -16,6 +15,7 @@ LABEL org.opencontainers.image.title="$IMAGE" \
       org.opencontainers.image.revision="$REVISION" \
       org.opencontainers.image.version="$VERSION"
 ARG ROLE=platform
+ADD bin/${ROLE}.tar /
 COPY --chmod=0555 bin/${ROLE} /forgia
 USER 65532:65532
 ENTRYPOINT ["/forgia"]

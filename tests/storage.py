@@ -13,7 +13,7 @@ def require(ok, message):
         raise RuntimeError(message)
 
 
-def volume(project, name, script):
+def volume(project, name, script, user="0:0"):
     source = f"{project}_{name}"
     require(
         project.startswith("forgiatest")
@@ -25,6 +25,8 @@ def volume(project, name, script):
         "--rm",
         "--network",
         "none",
+        "--user",
+        user,
         "-v",
         source + ":/fixture",
         IMAGE,
@@ -32,6 +34,23 @@ def volume(project, name, script):
         "-ec",
         "cd /fixture; " + script,
     )
+
+
+def role_data(project, snapshot, initial):
+    for role in {"gateway", "runner", "sandboxmanager"} & snapshot.keys():
+        # These processes only validate their paths. Exercise actual writes as their UID.
+        (mount,) = snapshot[role]["Mounts"]
+        name = role + "data"
+        require(mount["Name"] == project + "_" + name, "shared role volume")
+        action = (
+            "echo " + role + " > marker" if initial else "test $(cat marker) = " + role
+        )
+        volume(
+            project,
+            name,
+            "test $(stat -c %u:%a .) = 65532:700 && " + action,
+            "65532:65532",
+        )
 
 
 def identity(project, db):

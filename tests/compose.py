@@ -11,7 +11,7 @@ from pathlib import Path
 
 from postgres import IMAGE, database, docker, inspect, sql
 from process import check_migrations, check_site
-from storage import configuration, faults, identity, isolated, require
+from storage import configuration, faults, identity, isolated, require, role_data
 
 MIGRATOR = "forgia-migrator"
 PACKAGES = {
@@ -197,6 +197,7 @@ def verify(package, directory, values, builds, external=None):
             compose("down", "--volumes")
         compose("up", "--pull", "never", "-d", env_file=False)
         first = ready()
+        role_data(project, first, True)
         db = external
         if "postgres" in first:
             audit_network(first)
@@ -236,6 +237,7 @@ def verify(package, directory, values, builds, external=None):
             docker("tag", f"{prefix}/{IMAGES[name]}:{version}", services[name]["image"])
         compose("up", "--pull", "never", "-d", "--force-recreate")
         final = ready()
+        role_data(project, final, False)
         if db:
             db = external or final["postgres"]["Id"]
             require(identity(project, db) == original, "identity or key changed")

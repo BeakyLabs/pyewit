@@ -61,6 +61,7 @@ STAGES = {
     "compose",
     "scanners",
     "reports",
+    "package",
     "complete",
 }
 TOOLS = {

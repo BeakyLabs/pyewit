@@ -31,7 +31,7 @@ Set only the variables for your package. Use a private `.env` with mode 0600 or 
 | `FORGIA_RUNNER_DATA` | Distinct volume target, default `/var/lib/forgia/runner`. |
 | `FORGIA_SANDBOX_ROOT` | Workspace volume target, default `/var/lib/forgia/sandboxes`. |
 
-Use normalized absolute container paths below root. Keep volume targets distinct from executables and secrets. Never supply host credentials as paths. Missing settings, invalid paths or an unsupported command cause startup failure. Check service logs and the name of the setting. Platform packages run `migrate` in a temporary container and `serve` in the permanent container using the same image tag. Other services accept only `serve`.
+Use normalized absolute container paths below root. Keep volume targets distinct from executables and secrets. Standard node volumes inherit UID 65532 and mode 0700 from the image. For custom targets verify write access under this UID before use. Existing volumes retain their previous permissions. Never supply host credentials as paths. Missing settings, invalid paths or an unsupported command cause startup failure. Check service logs and the name of the setting. Platform packages run `migrate` in a temporary container and `serve` in the permanent container using the same image tag. Other services accept only `serve`.
 
 ## Web interface
 
