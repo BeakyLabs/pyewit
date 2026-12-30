@@ -14,10 +14,15 @@ permissions:
   contents: read
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: >-
+          ${{ fromJSON(github.event_name == 'push' && github.repository == 'FucinaLabs/forgIA' && github.ref == 'refs/heads/develop/0.3.0' && github.event.repository.fork == false && github.event.deleted == false && '["amd64","arm64"]' || '["amd64"]') }}
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -35,6 +40,8 @@ jobs:
       - name: Preflight including negative fixtures
         if: github.event_name != 'schedule'
         env:
+          NATIVE_ARCH: ${{ matrix.arch }}
+          FORGIA_IMAGE_OUTPUT: ${{ github.event_name == 'push' && github.repository == 'FucinaLabs/forgIA' && github.ref == 'refs/heads/develop/0.3.0' && github.event.repository.fork == false && github.event.deleted == false && format('{0}/native', runner.temp) || '' }}
           BEFORE: ${{ github.event.before || github.event.pull_request.base.sha }}
         run: |
           case "$BEFORE" in
@@ -45,10 +52,18 @@ jobs:
       - name: Test development setup and local Git hooks
         if: github.event_name != 'schedule'
         run: python3 -B tests/environment.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'push' && github.repository == 'FucinaLabs/forgIA' && github.ref == 'refs/heads/develop/0.3.0' && github.event.repository.fork == false && github.event.deleted == false
+        with:
+          name: native-${{ github.run_attempt }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/native/
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2, Node.js 24
         if: always()
         with:
-          name: quality-${{ github.sha }}
+          name: quality-${{ github.sha }}${{ matrix.arch == 'arm64' && '-arm64' || '' }}
           path: reports/
           if-no-files-found: error
           retention-days: 14
@@ -61,7 +76,7 @@ jobs:
       run: ${{ steps.select.outputs.run }}
       reason: ${{ steps.select.outputs.reason }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -80,7 +95,7 @@ jobs:
     env:
       COLD_REASON: ${{ needs.select-cold.outputs.reason || 'selector-unavailable' }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -97,3 +112,36 @@ jobs:
           printf 'event=%s reason=%s sha=%s arch=%s uid=%s cold=True result=%s\n' \
             "$GITHUB_EVENT_NAME" "$COLD_REASON" "$GITHUB_SHA" "$(uname -m)" "$(id -u)" "$RESULT" \
             | tee -a "$GITHUB_STEP_SUMMARY"
+
+  publish-development:
+    needs: [verify, select-cold, cold-setup-amd64]
+    if: >-
+      !cancelled() && github.event_name == 'push' && github.repository == 'FucinaLabs/forgIA' && github.ref == 'refs/heads/develop/0.3.0' && github.event.repository.fork == false && github.event.deleted == false &&
+      needs.verify.result == 'success' && needs.select-cold.result == 'success' &&
+      ((needs.select-cold.outputs.run == 'true' && needs.cold-setup-amd64.result == 'success') ||
+       (needs.select-cold.outputs.run == 'false' && needs.cold-setup-amd64.result == 'skipped'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: forgia-ghcr-development
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-${{ github.run_attempt }}-amd64
+          path: ${{ runner.temp }}/verified/amd64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-${{ github.run_attempt }}-arm64
+          path: ${{ runner.temp }}/verified/arm64
+      - name: Verify the complete set and promote development images
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -B -m scripts.distribution publish "$RUNNER_TEMP/verified" | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash

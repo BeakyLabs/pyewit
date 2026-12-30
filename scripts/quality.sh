@@ -96,12 +96,19 @@ case "${1:-}" in
     export FORGIA_VERSION=0.3.0
     stage=images
     scripts/images.sh
+    if [ -n "${FORGIA_IMAGE_OUTPUT:-}" ]; then
+      python3 -m scripts.distribution snapshot "$FORGIA_IMAGE_OUTPUT"
+    fi
     stage=compose
     python3 tests/compose.py
     stage=scanners
     python3 scripts/scan.py
     stage=reports
     python3 tests/reports.py
+    if [ -n "${FORGIA_IMAGE_OUTPUT:-}" ]; then
+      stage=package
+      python3 -m scripts.distribution pack "$FORGIA_IMAGE_OUTPUT"
+    fi
     ;;
 esac
 stage=complete
