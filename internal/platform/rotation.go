@@ -5,7 +5,9 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
+	"syscall"
 )
 
 // Rewrap every credential (including disabled accounts) and publish its key
@@ -56,6 +58,24 @@ func (m master) remind(previous int64) {
 	fmt.Fprintf(os.Stderr, "Platform %s master key %d -> %d: back up the new version separately and retain versions needed by existing backups\n", m.installation, previous, m.version)
 }
 
+func privateDirectory(dir string, uid int) bool {
+	info, err := os.Lstat(dir)
+	return err == nil && info.Mode() == os.ModeDir|0700 && int(info.Sys().(*syscall.Stat_t).Uid) == uid
+}
+
+// Only an empty directory or a retry of this installation may start a key set.
+func (m master) validStorage(initial bool) bool {
+	dir := os.Getenv("FORGIA_KEY_DIR")
+	if !privateDirectory(dir, os.Geteuid()) {
+		return false
+	}
+	if !initial {
+		return true
+	}
+	entries, err := os.ReadDir(dir)
+	return err == nil && (len(entries) == 0 || len(entries) == 1 && entries[0].Name() == filepath.Base(m.path()))
+}
+
 func loadMaster(ctx context.Context, conn *sql.Conn, ids []int64) (master, error) {
 	var m master
 	if err := conn.QueryRowContext(ctx, metadata+`
@@ -64,6 +84,9 @@ func loadMaster(ctx context.Context, conn *sql.Conn, ids []int64) (master, error
 		return m, err
 	}
 	initial := m.proof == nil
+	if !m.validStorage(initial) {
+		return m, errDatabase
+	}
 	if err := m.load(initial); err != nil {
 		return m, err
 	}

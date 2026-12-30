@@ -142,7 +142,7 @@ def database(external):
             else:
                 for role in ["app", "migrator"]:
                     settings[f"FORGIA_{role.upper()}_PASSWORD"] = docker(
-                        "exec", db, "cat", f"/var/lib/postgresql/data/{role}/password"
+                        "exec", db, "cat", f"/run/forgia-{role}/password"
                     )
             for role in ["provision", "scheduler"]:
                 secret = secrets.token_hex(24)

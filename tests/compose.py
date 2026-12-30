@@ -3,13 +3,15 @@
 import json
 import os
 import secrets
+import shutil
 import subprocess
 import tempfile
 import time
 from pathlib import Path
 
-from postgres import IMAGE, database, docker, inspect, reclaim, sql
+from postgres import IMAGE, database, docker, inspect, sql
 from process import check_migrations, check_site
+from storage import configuration, faults, identity, isolated, require
 
 MIGRATOR = "forgia-migrator"
 PACKAGES = {
@@ -27,11 +29,6 @@ IMAGES = {
     "runner": "forgia-runner",
     "sandboxmanager": "forgia-sandbox-manager",
 }
-
-
-def require(ok, message):
-    if not ok:
-        raise RuntimeError(message)
 
 
 def audit_network(state):
@@ -69,9 +66,11 @@ def audit_network(state):
             require(probe.returncode == 2, "unexpected access or invalid network probe")
 
 
-def verify(package, directory, values, external=None):
+def verify(package, directory, values, builds, external=None):
     project = "forgiatest" + secrets.token_hex(7)
-    base = ["docker", "compose", "-p", project, "-f", f"compose/{package}.yaml"]
+    standalone = directory / "compose.yaml"
+    shutil.copyfile(f"compose/{package}.yaml", standalone)
+    base = ["docker", "compose", "-p", project, "-f", str(standalone)]
     if external:
         (network,) = inspect(external)["NetworkSettings"]["Networks"]
         overlay = directory / "network.json"
@@ -118,12 +117,8 @@ def verify(package, directory, values, external=None):
                 else item["State"]["Running"]
                 and (
                     item["State"]["Health"]["Status"] == "healthy"
-                    if name == "postgres"
-                    else (
-                        "platform started "
-                        if name == "platform"
-                        else f"{name} started (process only)"
-                    )
+                    if name in ("postgres", "platform")
+                    else f"{name} started (process only)"
                     in compose("logs", name).stdout
                 )
                 for name, item in snapshot.items()
@@ -140,11 +135,13 @@ def verify(package, directory, values, external=None):
     )
     services = json.loads(config)["services"]
     require(set(services) == PACKAGES[package], package)
+    configuration(compose, values, services, base, directory, clean)
     for name, service in services.items():
         require(not service.get("ports"), "unexpected host port")
         if name != "postgres":
             require(
-                values["FORGIA_POSTGRES_PASSWORD"] not in json.dumps(service),
+                values.get("FORGIA_POSTGRES_PASSWORD", "unused-marker")
+                not in json.dumps(service),
                 "password exposure",
             )
             if name != MIGRATOR:
@@ -175,24 +172,12 @@ def verify(package, directory, values, external=None):
                 )
             else:
                 require(not mounts, "unrelated key mount")
-        key = (
-            "FORGIA_POSTGRES_PASSWORD"
-            if "postgres" in services
-            else "FORGIA_DB_ADDRESS"
-        )
-        failure = compose(
-            "config", "-q", env_file=False, settings=values | {key: ""}, check=False
-        )
-        require(
-            failure.returncode
-            and key in failure.stderr
-            and values["FORGIA_POSTGRES_PASSWORD"] not in failure.stderr,
-            "unsafe configuration error",
-        )
     try:
         # Only the public PostgreSQL dependency may need pulling on a clean host.
         if "postgres" in services:
             compose("pull", "--policy", "missing", "postgres")
+        for name in set(services) - {"postgres", MIGRATOR}:
+            docker("tag", builds[name], services[name]["image"])
         if external:
             failure = compose(
                 "up",
@@ -221,6 +206,9 @@ def verify(package, directory, values, external=None):
                 iter(first["platform"]["NetworkSettings"]["Networks"].values())
             )["IPAddress"]
             check_site(address, 8080)
+            original = identity(project, db)
+            if package == "platform":
+                isolated(project, base, clean | values, original)
             require(
                 first["platform"]["Config"]["User"] == "65532:65532"
                 and first[MIGRATOR]["Image"] == first["platform"]["Image"],
@@ -242,10 +230,15 @@ def verify(package, directory, values, external=None):
             ),
             "restart failed",
         )
+        if package == "platform":
+            faults(compose, project, second["postgres"]["Id"])
+        for name in set(services) - {"postgres", MIGRATOR}:
+            docker("tag", f"{prefix}/{IMAGES[name]}:{version}", services[name]["image"])
         compose("up", "--pull", "never", "-d", "--force-recreate")
         final = ready()
         if db:
             db = external or final["postgres"]["Id"]
+            require(identity(project, db) == original, "identity or key changed")
             require(
                 sql(db, "SELECT count(*) FROM forgia.organizations WHERE state='ready'")
                 == "2",
@@ -253,6 +246,15 @@ def verify(package, directory, values, external=None):
             )
         for name, item in final.items():
             require(item["Id"] != first[name]["Id"], "recreation failed")
+            if name != "postgres":
+                labels = item["Config"]["Labels"]
+                require(
+                    item["Image"] != first[name]["Image"]
+                    and labels["org.opencontainers.image.revision"] == revision
+                    and labels["org.opencontainers.image.version"]
+                    == "0.3.0-dev." + revision,
+                    "stale alias",
+                )
             require(
                 sorted(item["Mounts"], key=str)
                 == sorted(first[name]["Mounts"], key=str),
@@ -272,10 +274,6 @@ def verify(package, directory, values, external=None):
         print(package, "OK", flush=True)
     finally:
         compose("down", "--volumes")
-        if "platform" in services:
-            reclaim(values["FORGIA_KEY_DIR"])
-        if "postgres" in services:
-            reclaim(values["FORGIA_POSTGRES_DIR"])
 
 
 def external_tls(db, folder, ip=None):
@@ -316,46 +314,50 @@ def external_tls(db, folder, ip=None):
 
 if __name__ == "__main__":
     check_migrations(Path("bin/platform").read_bytes())
-    with tempfile.TemporaryDirectory() as temp:
-        config = {
-            "FORGIA_IMAGE_PREFIX": os.environ["FORGIA_IMAGE_PREFIX"],
-            "FORGIA_VERSION": os.environ["FORGIA_VERSION"],
-            "FORGIA_DB_ADDRESS": "db.example.invalid:5432",
-            "FORGIA_POSTGRES_PASSWORD": secrets.token_hex(24),
-            "FORGIA_GATEWAY_DATA": "/test/gateway",
-            "FORGIA_RUNNER_DATA": "/test/runner",
-            "FORGIA_SANDBOX_ROOT": "/test/sandboxes",
-        }
-        for variant, roles in PACKAGES.items():
-            folder = Path(temp) / variant
-            folder.mkdir()
-            values = config | {"FORGIA_POSTGRES_DIR": str(folder / "data")}
-            if "platform" in roles:
-                keys = folder / "keys"
-                keys.mkdir(mode=0o700)
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+    prefix = os.environ["FORGIA_IMAGE_PREFIX"]
+    version = os.environ["FORGIA_VERSION"]
+    isolated_prefix = "localhost/forgia-update-" + secrets.token_hex(8)
+    config = {"FORGIA_IMAGE_PREFIX": isolated_prefix, "FORGIA_VERSION": "develop"}
+    builds = {}
+    try:
+        for role, image in IMAGES.items():
+            if role != MIGRATOR:
+                tag = f"{isolated_prefix}/{image}:fixture"
                 docker(
-                    "run",
-                    "--rm",
-                    "--network",
-                    "none",
-                    "--mount",
-                    f"type=bind,src={keys},dst=/keys",
-                    IMAGE,
-                    "chown",
-                    "65532:65532",
-                    "/keys",
+                    "build",
+                    "--provenance=false",
+                    "--build-arg",
+                    f"ROLE={role}",
+                    "--build-arg",
+                    "VERSION=local-fixture",
+                    "-t",
+                    tag,
+                    ".",
                 )
-                values["FORGIA_KEY_DIR"] = str(keys)
-            if variant == "platform-external-db":
-                with database(True) as (db, settings):
-                    env = {
-                        k: settings[k]
-                        for k in (
-                            "FORGIA_APP_PASSWORD",
-                            "FORGIA_MIGRATOR_PASSWORD",
-                        )
-                    }
-                    env.update(external_tls(db, folder))
-                    verify(variant, folder, values | env, db)
-            else:
-                verify(variant, folder, values)
+                builds[role] = tag
+        with tempfile.TemporaryDirectory() as temp:
+            for variant, roles in PACKAGES.items():
+                folder = Path(temp) / variant
+                folder.mkdir()
+                if variant == "platform-external-db":
+                    with database(True) as (db, settings):
+                        env = {
+                            k: settings[k]
+                            for k in ("FORGIA_APP_PASSWORD", "FORGIA_MIGRATOR_PASSWORD")
+                        }
+                        env.update(external_tls(db, folder))
+                        verify(variant, folder, config | env, builds, db)
+                else:
+                    values = (
+                        {"FORGIA_POSTGRES_PASSWORD": secrets.token_hex(24)}
+                        if "postgres" in roles
+                        else {}
+                    )
+                    verify(variant, folder, config | values, builds)
+    finally:
+        for tag in builds.values():
+            for image in [tag, tag.replace(":fixture", ":develop")]:
+                subprocess.run(
+                    ["docker", "image", "rm", image], capture_output=True, check=False
+                )

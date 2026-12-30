@@ -56,18 +56,27 @@ func derive(key []byte, label string) []byte {
 	return mac.Sum(nil)
 }
 
-func (m *master) load(create bool) error {
+func (m master) prepareKey(create bool) error {
 	if !filepath.IsAbs(os.Getenv("FORGIA_KEY_DIR")) {
 		return errDatabase
 	}
-	path := m.path()
+	if !create && !m.validStorage(false) {
+		return errDatabase
+	}
 	if create {
-		err := createKey(path)
+		err := createKey(m.path())
 		if err != nil && !errors.Is(err, os.ErrExist) {
 			return errDatabase
 		}
 	}
-	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	return nil
+}
+
+func (m *master) load(create bool) error {
+	if err := m.prepareKey(create); err != nil {
+		return err
+	}
+	file, err := os.OpenFile(m.path(), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return errDatabase
 	}

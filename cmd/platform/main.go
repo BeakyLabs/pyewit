@@ -11,6 +11,13 @@ import (
 )
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "health" {
+		if !platform.Ready() {
+			fmt.Fprintln(os.Stderr, "not ready")
+			os.Exit(2)
+		}
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "migrate" {
 		if err := platform.Migrate(); err != nil {
 			fmt.Fprintln(os.Stderr, err)

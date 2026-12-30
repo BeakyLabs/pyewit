@@ -71,3 +71,15 @@ func listen(server *http.Server, listener net.Listener, done chan<- error, stop 
 	done <- server.Serve(listener)
 	stop()
 }
+
+// Ready probes the same page as the proxy, only on the local interface.
+func Ready() bool {
+	_, port, _ := net.SplitHostPort(os.Getenv("FORGIA_WEB_ADDRESS"))
+	client := http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{}}
+	response, err := client.Get("http://127.0.0.1:" + port + "/")
+	if err != nil {
+		return false
+	}
+	defer release(response.Body)
+	return response.StatusCode == http.StatusOK
+}

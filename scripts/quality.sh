@@ -28,6 +28,7 @@ quick() {
   stage=whitespace
   git diff --cached --check
   stage=format
+  python3 scripts/packages.py
   unformatted=$(gofmt -l cmd internal scripts)
   test -z "$unformatted" || { echo "Run gofmt"; exit 1; }
   stage=modules

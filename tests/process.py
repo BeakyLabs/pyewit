@@ -86,6 +86,12 @@ def lifecycle(binary, role, env):
                     raise RuntimeError("unexpected listener")
                 ready = f"platform started {host}:{port}\n"
                 check_site(host, int(port))
+                subprocess.run(
+                    [binary, "health"],
+                    env=env | {"FORGIA_WEB_ADDRESS": ":" + port},
+                    check=True,
+                    timeout=5,
+                )
             process.terminate()
             out, err = process.communicate(timeout=10)
             if (process.returncode, first, out, err) != (
@@ -111,6 +117,7 @@ def exercise(directory, extra=None):
                 env | {"FORGIA_DB_TLS": "disable"},
                 "FORGIA_DB_PASSWORD",
             )
+            reject(binary, ["health"], env | {"FORGIA_WEB_ADDRESS": ":0"}, "not ready")
             reject(binary, ["migrate"], env, "FORGIA_DB_PASSWORD")
             reject(
                 binary,

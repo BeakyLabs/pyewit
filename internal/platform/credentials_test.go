@@ -88,6 +88,26 @@ func (l *lab) fileFailures(m master) {
 	denied(t, m.load(false))
 	must(t, os.Rename(path+".offline", path))
 	l.success()
+	t.Run("dedicated storage", func(t *testing.T) {
+		dir := t.TempDir()
+		t.Setenv("FORGIA_KEY_DIR", dir)
+		must(t, os.Chmod(dir, 0750))
+		denied(t, m.load(false))
+		denied(t, l.migrate(globalScripts, organizationScripts))
+		must(t, os.Chmod(dir, 0700))
+		if privateDirectory(dir, -1) || !m.validStorage(true) {
+			t.Fatal("wrong owner or mode")
+		}
+		must(t, os.WriteFile(m.path(), randomBytes(32), 0600))
+		if !m.validStorage(true) {
+			t.Fatal("retry blocked")
+		}
+		must(t, os.Rename(m.path(), m.path()+".foreign"))
+		if m.validStorage(true) {
+			t.Fatal("foreign key accepted")
+		}
+	})
+	l.success()
 	t.Run("inaccessible", func(t *testing.T) {
 		t.Setenv("FORGIA_KEY_DIR", "")
 		denied(t, m.load(true))

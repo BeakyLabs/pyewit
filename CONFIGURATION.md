@@ -1,6 +1,6 @@
 # Configuration and operations
 
-Select one YAML file. Keep the two PostgreSQL bootstrap files alongside it when using the bundled database. With matching local images or a registry mirror, operators need only Docker and Compose. For local builds follow the [quick start](README.md). Set the same image prefix and version in build and deployment. The version is an exact image tag. There is no automatic update.
+Select one standalone YAML file and a unique project name. Use Linux Docker Engine with Compose v2.24 or newer. No auxiliary files, build step or pre-created directories are required for standard local storage. External database provisioning and trusted TLS roots remain administrative tasks. For local builds follow the [quick start](README.md) with `--pull never`.
 
 | File under `compose/` | Services |
 |---|---|
@@ -13,16 +13,18 @@ Select one YAML file. Keep the two PostgreSQL bootstrap files alongside it when 
 
 ## Settings
 
-Copy `.env.example` to a private `.env` with mode 0600 or export variables from the deployment environment. Shell values override file values. Use `--env-file .env` explicitly. Never commit the file or print the resolved configuration. Use `config -q` for validation.
+Set only the variables for your package. Use a private `.env` with mode 0600 or export variables from the deployment environment. See `.env.example` for names and defaults. Shell values override file values. Use `--env-file .env` explicitly. Never commit the file or print the resolved configuration. Use `config -q` for validation.
 
 | Variable | Meaning and default |
 |---|---|
 | `FORGIA_IMAGE_PREFIX` | Registry and namespace, default `ghcr.io/fucinalabs`. Override for development builds. |
-| `FORGIA_VERSION` | Common tag, default `0.3.0`. Images are `forgia`, `forgia-gateway`, `forgia-runner` and `forgia-sandbox-manager`. |
+| `FORGIA_VERSION` | Common tag, default `0.3.0` (reserved). For this preview select a published exact development tag. Images are `forgia`, `forgia-gateway`, `forgia-runner` and `forgia-sandbox-manager`. |
 | `FORGIA_POSTGRES_IMAGE` | Separate database image, default `postgres:17-bookworm`. Use a compatible 17.x image and data directory. |
 | `FORGIA_POSTGRES_PASSWORD` | Required only for full and platform. Supplied to PostgreSQL alone at initial setup. Changing it does not rotate existing credentials. |
-| `FORGIA_DB_ADDRESS` | Required for platform-external-db. Supply `host:port` or `[IPv6]:port`, without credentials. Other Platform packages use `postgres:5432`. |
-| `FORGIA_KEY_DIR` | Private host directory for this installation only. Default `/opt/forgia/keys`. Mounted at `/run/keys` in the two Platform containers. |
+| `FORGIA_DB_ADDRESS` | Required for platform-external-db. Supply `host:port` or `[IPv6]:port`, without credentials. Other Platform packages use `forgia-db-internal:5432`. |
+| `FORGIA_KEY_DIR` | Project volume `forgiakeys` by default. Mounted at `/run/keys` in the two Platform containers. |
+| `FORGIA_POSTGRES_DIR` | Bundled cluster storage, project volume `postgresdata`. |
+| `FORGIA_APP_CREDENTIAL_DIR`, `FORGIA_MIGRATOR_CREDENTIAL_DIR` | Bundled login storage, distinct project volumes `appauth` and `migratorauth`. |
 | `FORGIA_MASTER_ROTATE_FROM` | Leave empty for ordinary startup. Only the migrator accepts a rotation request for the current numeric key version. |
 | `FORGIA_GATEWAY_DATA` | Named volume target, default `/var/lib/forgia/gateway`. |
 | `FORGIA_GATEWAY_KEY_FILE` | Reserved key location, default `/run/secrets/gateway.key`. Path syntax only. No secret file should be provisioned yet. |
@@ -41,11 +43,11 @@ Only the anonymous page, bundled assets and license files are available. The pro
 
 Use one dedicated, fresh PostgreSQL 17 cluster and database named `forgia`. Require SCRAM authentication for TCP clients, UTF-8 and trusted administrator access. Keep the cluster, credential files, logs and volumes private. Never enable parameter or statement logging for secret-bearing operations. This preview supports synthetic installations only. Use an empty bootstrapped database or a verified installation of the consolidated baseline. Older experimental databases require [separate assessment](#incompatible-experimental-databases).
 
-Before either installation, prepare a separate private host directory for the master key. Choose an absolute path outside database, backup and repository trees. Use a trusted parent, mode 0700 and the host identity mapped to container UID 65532. On a conventional rootful host an administrator can use `install -d -m 0700 -o 65532 -g 65532 /opt/forgia/keys` for a new empty directory. Use a different directory per installation. The migrator writes files with mode 0600. The serving process has a read-only mount. No other service gets this directory. Keep only the versions needed online in this mount.
+The dedicated `forgiakeys` volume inherits mode 0700 and UID 65532 from the Platform image. Retain normal Docker volume copy-up. The migrator writes keys with mode 0600. The serving process has a read-only mount. No other service gets this directory. Keep only the versions needed online in this mount. Back up keys separately from the database.
 
 ### Bundled database
 
-For `platform` and `full`, set a unique `FORGIA_POSTGRES_PASSWORD` in your private environment. Choose a new absolute host directory with `FORGIA_POSTGRES_DIR` (default `/opt/forgia/postgres`). Its parent must be private and trusted. Keep a distinct path per project. The previous preview's named volume is separate and must be preserved. Never point the bind mount at an existing installation.
+For `platform` and `full`, set a strong unique `FORGIA_POSTGRES_PASSWORD` in your private environment. A randomly generated hexadecimal value avoids interpolation. Choose a published development tag as described below.
 
 ```sh
 docker compose --env-file .env -p forgia-preview -f compose/platform.yaml config -q
@@ -53,7 +55,9 @@ docker compose --env-file .env -p forgia-preview -f compose/platform.yaml up -d
 docker compose --env-file .env -p forgia-preview -f compose/platform.yaml ps -a
 ```
 
-PostgreSQL alone receives the initial administrator password. The official bookworm entrypoint initializes `cluster/` as postgres. On first use [bootstrap.sql](compose/bootstrap.sql) establishes roles and [credentials.sh](compose/credentials.sh) creates separate random app and migrator passwords. The corresponding service receives only its own read-only subdirectory at `/run/db` through group 999. Keep the default PostgreSQL image identity. Preserve all three directories together. The installation does not regenerate missing credentials during normal restart. The dedicated internal bridge carries unencrypted PostgreSQL traffic between these services only. No database port is published.
+PostgreSQL alone receives the initial administrator password. The wrapper prepares only empty dedicated roots and drops to UID 999 before the official entrypoint initializes `cluster/`. The package embeds [bootstrap.sql](compose/bootstrap.sql) and [credentials.sh](compose/credentials.sh). They create roles and two separate random login files at first initialization. Each client gets only its own read-only volume at `/run/db` through group 999. Preserve cluster and login volumes together. A partial cluster or damaged credentials require recovery. The private network carries unencrypted PostgreSQL traffic between these services only. PostgreSQL listens on loopback and its private network alias. No database port is published.
+
+For advanced storage supply dedicated absolute host paths instead of volume names. Keep separate trusted parents, ownership and permissions. Never target a general directory. For an existing compatible bind installation stop services, back up and explicitly retain all four original paths before starting. Set `FORGIA_KEY_DIR` to the original key directory and `FORGIA_POSTGRES_DIR` to the original database root. Set `FORGIA_APP_CREDENTIAL_DIR` and `FORGIA_MIGRATOR_CREDENTIAL_DIR` to its existing `app` and `migrator` subdirectories respectively. Check the owner mapping (keys 65532, database 999), modes (0700 for both roots and cluster, 0750 for login directories and 0640 for login files) and resolved mounts privately. A new project or a complete change of volumes creates a different installation. Do not initialize empty replacements to recover data.
 
 ### External database
 
@@ -109,6 +113,25 @@ Expect the migrator to exit with status zero before Platform starts. Stop servin
 
 For `organization unavailable` use the numeric ID to check `SELECT id,state FROM forgia.organizations` as administrator. Other compatible organizations can continue. Correct the cause, rerun the migrator via Compose and check for `ready`. Do not print credential columns or resolved configuration. If initialization was interrupted before the bootstrap finished, have the administrator inspect the private directory and database before attempting recovery.
 
-## Maintenance
+## Coolify and manual updates
 
-Keep the same project name and settings across restarts. Stop with `docker compose stop` using the original options. To replace a local build, rebuild the images and run `up --pull never -d --force-recreate` with those options. Inspect `ps -a` and logs. Preserve bind mounts and named volumes and back up any data first. Never use `down --volumes` on persistent installations. There are no application identities or application data to restore in this preview.
+1. Confirm a successful Quality run on the intended commit, the four published indexes with both architectures and anonymous access. Prefer `FORGIA_VERSION=0.3.0-dev.<full commit>` for a coherent set across hosts. For the first isolated single-image test, `FORGIA_VERSION=develop` follows the latest verified development build. Never consume a moving alias during a push, a failed promotion or an unverified run. A registry cannot switch four repositories atomically.
+2. In Coolify choose **Public Git Repository**, `https://github.com/FucinaLabs/forgIA`, branch `develop/0.3.0`, **Docker Compose**, base `/` and e.g. `/compose/platform.yaml`. Use the normal parser. Leave raw mode, predefined networks, automatic deployment and preview deployments off. Assign only Platform a private HTTPS domain routed to internal port 8080. Keep DNS, trusted certificates and TLS termination on the administrator's proxy. Do not publish host ports or assign domains to other services.
+3. In Environment Variables set the version and the required runtime secrets. Bundled Platform needs only the initial PostgreSQL password in addition to the version. External Platform needs the database address and two login passwords, plus a CA path if the host bundle is insufficient. Node, Gateway and Runner need just the version. Keep the image prefix and PostgreSQL image defaults for standard installations. Do not add unrelated secrets. Fixed `masked` entries prevent a manager-supplied environment file from distributing a password to other services. Do not override them inside the Compose definition.
+4. Before deployment confirm the parsed image references, project volumes, separate internal database network and alias, masked inputs, migration dependency and `restart: "no"`. Check [Coolify Compose behavior](https://coolify.io/docs/docs/applications/builds/docker-compose) for the installed version. Older releases can interpret path variables differently. Managers may [add networks and a common environment file](https://github.com/coollabsio/coolify/blob/main/bootstrap/helpers/parsers.php). Stop if isolation, storage, required variables or dependency conditions change.
+5. Deploy manually. Expect healthy PostgreSQL, one `migrations complete` and exit 0 from `forgia-migrator`, then healthy Platform and HTTP 200 on the private HTTPS site. The health probe checks the page after database validation at startup. A stopped one-shot can affect aggregate status in some managers. Verify its exit code and service order separately. Other roles report `started (process only)`. They have no public listeners.
+
+### Verify and recover an update
+
+Record the current project, volume mapping, installation UUID, key version, Git commit, image IDs and registry digests before each update. Back up the database including roles, login files and keys under separate protected custody. Check the restoration procedure on an isolated copy. Only proceed on a compatible schema. Inspect the running container without printing its environment.
+
+```sh
+docker inspect --format '{{.Image}} {{index .Config.Labels "org.opencontainers.image.revision"}} {{index .Config.Labels "org.opencontainers.image.version"}}' CONTAINER
+docker image inspect --format '{{.Architecture}} {{json .RepoDigests}}' IMAGE_ID
+```
+
+Compare the registry index and native manifest for the selected architecture with Quality. The local image ID may represent a config or manifest. Confirm that migrator and Platform use the same ID. All roles must show the expected revision. Keep traffic off while updating. Do not combine old and new builds.
+
+After a reviewed Git change, use **Reload Compose** to refresh the definition. Confirm a real change in the parsed definition and check that required values, overrides and secret references survived. Loading a definition does not refresh running images. For a second successful build, pin the new exact tag or leave `develop` unchanged for an isolated alias test. Stop the previous services, use **Redeploy** with image pulling enabled and verify changed IDs, revision, digest, one successful migration, readiness and the same installation, data and keys. On standard Compose use the original options with `stop`, `pull` and `up -d --force-recreate`. For locally built images use `up --pull never -d --force-recreate`.
+
+If startup fails, keep traffic off. Preserve all volumes and logs privately, check `ps -a`, the actual revision and the migration checkpoint. Resolve the cause and retry the same verified package. Never use `down --volumes` on a persistent installation. Revert to a previous exact package only after verifying schema compatibility. Otherwise restore a consistent database, roles, credentials and matching key versions on separate storage, reconcile revocations, verify isolation and data before reopening. Follow [key recovery](#key-custody-and-recovery) and the [experimental database boundary](#incompatible-experimental-databases).

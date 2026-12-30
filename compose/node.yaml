@@ -1,10 +1,15 @@
 services:
   gateway:
     image: ${FORGIA_IMAGE_PREFIX:-ghcr.io/fucinalabs}/forgia-gateway:${FORGIA_VERSION:-0.3.0}
+    pull_policy: always
+    restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     environment:
+      FORGIA_POSTGRES_PASSWORD: masked
+      FORGIA_IMAGE_PREFIX: ${FORGIA_IMAGE_PREFIX:-ghcr.io/fucinalabs}
+      FORGIA_VERSION: ${FORGIA_VERSION:-0.3.0}
       FORGIA_GATEWAY_DATA: ${FORGIA_GATEWAY_DATA:-/var/lib/forgia/gateway}
       FORGIA_GATEWAY_KEY_FILE: ${FORGIA_GATEWAY_KEY_FILE:-/run/secrets/gateway.key}
     volumes:
@@ -13,10 +18,15 @@ services:
         target: ${FORGIA_GATEWAY_DATA:-/var/lib/forgia/gateway}
   runner:
     image: ${FORGIA_IMAGE_PREFIX:-ghcr.io/fucinalabs}/forgia-runner:${FORGIA_VERSION:-0.3.0}
+    pull_policy: always
+    restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     environment:
+      FORGIA_POSTGRES_PASSWORD: masked
+      FORGIA_IMAGE_PREFIX: ${FORGIA_IMAGE_PREFIX:-ghcr.io/fucinalabs}
+      FORGIA_VERSION: ${FORGIA_VERSION:-0.3.0}
       FORGIA_RUNNER_DATA: ${FORGIA_RUNNER_DATA:-/var/lib/forgia/runner}
     volumes:
       - type: volume
@@ -24,10 +34,15 @@ services:
         target: ${FORGIA_RUNNER_DATA:-/var/lib/forgia/runner}
   sandboxmanager:
     image: ${FORGIA_IMAGE_PREFIX:-ghcr.io/fucinalabs}/forgia-sandbox-manager:${FORGIA_VERSION:-0.3.0}
+    pull_policy: always
+    restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     environment:
+      FORGIA_POSTGRES_PASSWORD: masked
+      FORGIA_IMAGE_PREFIX: ${FORGIA_IMAGE_PREFIX:-ghcr.io/fucinalabs}
+      FORGIA_VERSION: ${FORGIA_VERSION:-0.3.0}
       FORGIA_SANDBOX_ROOT: ${FORGIA_SANDBOX_ROOT:-/var/lib/forgia/sandboxes}
     volumes:
       - type: volume

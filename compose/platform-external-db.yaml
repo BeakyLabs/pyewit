@@ -1,29 +1,46 @@
 services:
   platform:
     image: ${FORGIA_IMAGE_PREFIX:-ghcr.io/fucinalabs}/forgia:${FORGIA_VERSION:-0.3.0}
+    pull_policy: always
+    restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     command: [serve]
+    healthcheck:
+      test: ["CMD", "/forgia", "health"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
     environment:
+      FORGIA_MIGRATOR_PASSWORD: masked
+      FORGIA_APP_PASSWORD: masked
+      FORGIA_IMAGE_PREFIX: ${FORGIA_IMAGE_PREFIX:-ghcr.io/fucinalabs}
+      FORGIA_VERSION: ${FORGIA_VERSION:-0.3.0}
       FORGIA_KEY_DIR: /run/keys
       FORGIA_DB_ADDRESS: ${FORGIA_DB_ADDRESS:?set FORGIA_DB_ADDRESS to host:port}
       FORGIA_DB_PASSWORD: ${FORGIA_APP_PASSWORD:?set FORGIA_APP_PASSWORD}
       FORGIA_DB_TLS: ${FORGIA_DB_TLS:-verify-full}
       FORGIA_DB_CA: /run/db/ca.pem
     volumes:
-      - ${FORGIA_KEY_DIR:-/opt/forgia/keys}:/run/keys:ro
+      - ${FORGIA_KEY_DIR:-forgiakeys}:/run/keys:ro
       - ${FORGIA_DB_CA_FILE:-/etc/ssl/certs/ca-certificates.crt}:/run/db/ca.pem:ro
     depends_on:
       forgia-migrator:
         condition: service_completed_successfully
   forgia-migrator:
     image: ${FORGIA_IMAGE_PREFIX:-ghcr.io/fucinalabs}/forgia:${FORGIA_VERSION:-0.3.0}
+    pull_policy: always
+    restart: "no"
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     command: [migrate]
     environment:
+      FORGIA_MIGRATOR_PASSWORD: masked
+      FORGIA_APP_PASSWORD: masked
+      FORGIA_IMAGE_PREFIX: ${FORGIA_IMAGE_PREFIX:-ghcr.io/fucinalabs}
+      FORGIA_VERSION: ${FORGIA_VERSION:-0.3.0}
       FORGIA_KEY_DIR: /run/keys
       FORGIA_MASTER_ROTATE_FROM: ${FORGIA_MASTER_ROTATE_FROM:-}
       FORGIA_DB_ADDRESS: ${FORGIA_DB_ADDRESS:?set FORGIA_DB_ADDRESS to host:port}
@@ -31,5 +48,7 @@ services:
       FORGIA_DB_TLS: ${FORGIA_DB_TLS:-verify-full}
       FORGIA_DB_CA: /run/db/ca.pem
     volumes:
-      - ${FORGIA_KEY_DIR:-/opt/forgia/keys}:/run/keys:rw
+      - ${FORGIA_KEY_DIR:-forgiakeys}:/run/keys:rw
       - ${FORGIA_DB_CA_FILE:-/etc/ssl/certs/ca-certificates.crt}:/run/db/ca.pem:ro
+volumes:
+  forgiakeys: {}

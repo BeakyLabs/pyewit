@@ -1,68 +1,156 @@
 services:
   platform:
     image: ${FORGIA_IMAGE_PREFIX:-ghcr.io/fucinalabs}/forgia:${FORGIA_VERSION:-0.3.0}
+    pull_policy: always
+    restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     command: [serve]
+    healthcheck:
+      test: ["CMD", "/forgia", "health"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
     environment:
+      FORGIA_POSTGRES_PASSWORD: masked
+      FORGIA_IMAGE_PREFIX: ${FORGIA_IMAGE_PREFIX:-ghcr.io/fucinalabs}
+      FORGIA_VERSION: ${FORGIA_VERSION:-0.3.0}
       FORGIA_KEY_DIR: /run/keys
-      FORGIA_DB_ADDRESS: postgres:5432
+      FORGIA_DB_ADDRESS: forgia-db-internal:5432
       FORGIA_DB_TLS: disable
       FORGIA_DB_PASSWORD_FILE: /run/db/password
     group_add: ["999"]
     volumes:
-      - ${FORGIA_KEY_DIR:-/opt/forgia/keys}:/run/keys:ro
-      - ${FORGIA_POSTGRES_DIR:-/opt/forgia/postgres}/app:/run/db:ro
+      - ${FORGIA_KEY_DIR:-forgiakeys}:/run/keys:ro
+      - ${FORGIA_APP_CREDENTIAL_DIR:-appauth}:/run/db:ro
     networks: [default, database]
     depends_on:
       forgia-migrator:
         condition: service_completed_successfully
   forgia-migrator:
     image: ${FORGIA_IMAGE_PREFIX:-ghcr.io/fucinalabs}/forgia:${FORGIA_VERSION:-0.3.0}
+    pull_policy: always
+    restart: "no"
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     command: [migrate]
     environment:
+      FORGIA_POSTGRES_PASSWORD: masked
+      FORGIA_IMAGE_PREFIX: ${FORGIA_IMAGE_PREFIX:-ghcr.io/fucinalabs}
+      FORGIA_VERSION: ${FORGIA_VERSION:-0.3.0}
       FORGIA_KEY_DIR: /run/keys
       FORGIA_MASTER_ROTATE_FROM: ${FORGIA_MASTER_ROTATE_FROM:-}
-      FORGIA_DB_ADDRESS: postgres:5432
+      FORGIA_DB_ADDRESS: forgia-db-internal:5432
       FORGIA_DB_TLS: disable
       FORGIA_DB_PASSWORD_FILE: /run/db/password
     group_add: ["999"]
     volumes:
-      - ${FORGIA_KEY_DIR:-/opt/forgia/keys}:/run/keys:rw
-      - ${FORGIA_POSTGRES_DIR:-/opt/forgia/postgres}/migrator:/run/db:ro
+      - ${FORGIA_KEY_DIR:-forgiakeys}:/run/keys:rw
+      - ${FORGIA_MIGRATOR_CREDENTIAL_DIR:-migratorauth}:/run/db:ro
     networks: [database]
     depends_on:
       postgres:
         condition: service_healthy
   postgres:
     image: ${FORGIA_POSTGRES_IMAGE:-postgres:17-bookworm}
-    networks: [database]
+    networks:
+      database:
+        aliases: [forgia-db-internal]
+    restart: unless-stopped
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER]
+    security_opt: ["no-new-privileges:true"]
     entrypoint:
-      - /bin/sh
+      - /bin/bash
       - -ec
       - |
+        # Prepare only the three dedicated roots, before dropping privileges.
+        set -eu
         cd /var/lib/postgresql/data
-        if [ ! -s cluster/PG_VERSION ]; then
-          test ! -e PG_VERSION && test ! -e app/password && test ! -e migrator/password || exit 1
-          install -m 0444 /bootstrap.sql /docker-entrypoint-initdb.d/01-bootstrap.sql
-          install -m 0444 /credentials.sh /docker-entrypoint-initdb.d/02-credentials.sh
-          chown postgres:postgres .
+        app=/run/forgia-app
+        migrator=/run/forgia-migrator
+        check() {
+          test ! -L "$$1"
+          test "$$(stat -c '%u:%g:%a' "$$1")" = "999:999:$$2"
+        }
+        empty() {
+          test -d "$$1" && test ! -L "$$1" || exit 1
+          entry=$$(find "$$1" -mindepth 1 -maxdepth 1 -print -quit)
+          test -z "$$entry"
+        }
+        if [ ! -e cluster ]; then
+          empty .
+          empty "$$app"
+          empty "$$migrator"
+          chown 999:999 . "$$app" "$$migrator"
           chmod 700 .
-          install -d -m 750 -o postgres -g postgres app migrator
+          chmod 750 "$$app" "$$migrator"
+          cat > /docker-entrypoint-initdb.d/01-bootstrap.sql <<'END_FILE'
+        -- Once per fresh, dedicated PostgreSQL cluster. Run as the database administrator.
+        BEGIN;
+        REVOKE ALL ON DATABASE forgia FROM PUBLIC;
+        REVOKE ALL ON SCHEMA public FROM PUBLIC;
+        CREATE ROLE forgia_migrator LOGIN NOINHERIT CREATEROLE;
+        CREATE ROLE forgia_app LOGIN NOINHERIT;
+        CREATE ROLE forgia_provision LOGIN NOINHERIT;
+        CREATE ROLE forgia_scheduler LOGIN NOINHERIT;
+        GRANT CONNECT, CREATE ON DATABASE forgia TO forgia_migrator;
+        GRANT CONNECT ON DATABASE forgia TO forgia_app, forgia_provision, forgia_scheduler;
+        GRANT CONNECT ON DATABASE forgia TO forgia_migrator WITH GRANT OPTION;
+        ALTER DEFAULT PRIVILEGES FOR ROLE forgia_migrator REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
+        COMMIT;
+        END_FILE
+          cat > /docker-entrypoint-initdb.d/02-credentials.sh <<'END_FILE'
+        #!/bin/sh
+        # Sourced by the official PostgreSQL entrypoint only on an empty cluster.
+        (
+          set -eu
+          umask 027
+          for account in migrator app; do
+            directory="/run/forgia-$$account"
+            # Keep generated secrets out of argv, client output and statement text.
+            psql --no-psqlrc --username "$$POSTGRES_USER" --dbname "$$POSTGRES_DB" -v ON_ERROR_STOP=1 -Atq > "$$directory/password" <<SQL
+        BEGIN;
+        CREATE TEMP TABLE initial_secret AS SELECT gen_random_uuid()::text AS value;
+        DO \$$\$$
+        BEGIN
+          EXECUTE format('ALTER ROLE forgia_$$account PASSWORD %L', (SELECT value FROM initial_secret));
+        END
+        \$$\$$;
+        SELECT value FROM initial_secret;
+        COMMIT;
+        SQL
+          done
+        )
+        END_FILE
+        else
+          check . 700
+          check cluster 700
+          test -f cluster/PG_VERSION && test ! -L cluster/PG_VERSION || exit 1
+          test "$$(cat cluster/PG_VERSION)" = 17
+          for role in app migrator; do
+            dir="/run/forgia-$$role"
+            if [ -e "$$role" ]; then test "$$role" -ef "$$dir"; fi
+            check "$$dir" 750
+            check "$$dir/password" 640
+            test -f "$$dir/password"
+            test "$$(stat -c '%h:%s' "$$dir/password")" = 1:37
+          done
         fi
-        exec docker-entrypoint.sh postgres
+        # A manager may also attach a project-wide network. Never listen there.
+        exec gosu postgres docker-entrypoint.sh postgres -c listen_addresses=127.0.0.1,forgia-db-internal
     environment:
       POSTGRES_DB: forgia
+      FORGIA_POSTGRES_PASSWORD: masked
+      FORGIA_POSTGRES_IMAGE: ${FORGIA_POSTGRES_IMAGE:-postgres:17-bookworm}
       POSTGRES_PASSWORD: ${FORGIA_POSTGRES_PASSWORD:?set FORGIA_POSTGRES_PASSWORD for local PostgreSQL}
       PGDATA: /var/lib/postgresql/data/cluster
     volumes:
-      - ${FORGIA_POSTGRES_DIR:-/opt/forgia/postgres}:/var/lib/postgresql/data
-      - ./bootstrap.sql:/bootstrap.sql:ro
-      - ./credentials.sh:/credentials.sh:ro
+      - ${FORGIA_POSTGRES_DIR:-postgresdata}:/var/lib/postgresql/data
+      - ${FORGIA_APP_CREDENTIAL_DIR:-appauth}:/run/forgia-app
+      - ${FORGIA_MIGRATOR_CREDENTIAL_DIR:-migratorauth}:/run/forgia-migrator
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "forgia"]
       interval: 2s
@@ -70,10 +158,15 @@ services:
       retries: 30
   gateway:
     image: ${FORGIA_IMAGE_PREFIX:-ghcr.io/fucinalabs}/forgia-gateway:${FORGIA_VERSION:-0.3.0}
+    pull_policy: always
+    restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     environment:
+      FORGIA_POSTGRES_PASSWORD: masked
+      FORGIA_IMAGE_PREFIX: ${FORGIA_IMAGE_PREFIX:-ghcr.io/fucinalabs}
+      FORGIA_VERSION: ${FORGIA_VERSION:-0.3.0}
       FORGIA_GATEWAY_DATA: ${FORGIA_GATEWAY_DATA:-/var/lib/forgia/gateway}
       FORGIA_GATEWAY_KEY_FILE: ${FORGIA_GATEWAY_KEY_FILE:-/run/secrets/gateway.key}
     volumes:
@@ -82,10 +175,15 @@ services:
         target: ${FORGIA_GATEWAY_DATA:-/var/lib/forgia/gateway}
   runner:
     image: ${FORGIA_IMAGE_PREFIX:-ghcr.io/fucinalabs}/forgia-runner:${FORGIA_VERSION:-0.3.0}
+    pull_policy: always
+    restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     environment:
+      FORGIA_POSTGRES_PASSWORD: masked
+      FORGIA_IMAGE_PREFIX: ${FORGIA_IMAGE_PREFIX:-ghcr.io/fucinalabs}
+      FORGIA_VERSION: ${FORGIA_VERSION:-0.3.0}
       FORGIA_RUNNER_DATA: ${FORGIA_RUNNER_DATA:-/var/lib/forgia/runner}
     volumes:
       - type: volume
@@ -93,10 +191,15 @@ services:
         target: ${FORGIA_RUNNER_DATA:-/var/lib/forgia/runner}
   sandboxmanager:
     image: ${FORGIA_IMAGE_PREFIX:-ghcr.io/fucinalabs}/forgia-sandbox-manager:${FORGIA_VERSION:-0.3.0}
+    pull_policy: always
+    restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     environment:
+      FORGIA_POSTGRES_PASSWORD: masked
+      FORGIA_IMAGE_PREFIX: ${FORGIA_IMAGE_PREFIX:-ghcr.io/fucinalabs}
+      FORGIA_VERSION: ${FORGIA_VERSION:-0.3.0}
       FORGIA_SANDBOX_ROOT: ${FORGIA_SANDBOX_ROOT:-/var/lib/forgia/sandboxes}
     volumes:
       - type: volume
@@ -106,6 +209,10 @@ volumes:
   gatewaydata: {}
   runnerdata: {}
   sandboxmanagerdata: {}
+  forgiakeys: {}
+  postgresdata: {}
+  appauth: {}
+  migratorauth: {}
 networks:
   database:
     internal: true

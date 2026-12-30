@@ -2,6 +2,7 @@
 !bin/
 bin/*
 !bin/platform
+!bin/storage.tar
 !bin/gateway
 !bin/runner
 !bin/sandboxmanager

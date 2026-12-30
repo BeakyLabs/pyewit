@@ -4,6 +4,10 @@
 
 ForgIA currently provides four foreground processes and six Docker Compose packages for testing installation and shutdown on Linux. Each service validates its settings, reports startup and waits for SIGTERM or SIGINT. Platform requires PostgreSQL. Its temporary migrator initializes the installation and updates isolated organization schemas before startup. See [database setup and recovery](CONFIGURATION.md#postgresql). Platform serves the initial web interface with theme, density and language preferences. Authentication, worker execution and node registration remain unavailable.
 
+## Install from a published development build
+
+Choose [one Compose file](CONFIGURATION.md) from this branch. Docker Engine and Compose v2.24+ can run it on Linux amd64 or arm64 without the source tree or development tools. First confirm that all four packages for the desired commit are public and verified. Set `FORGIA_VERSION` to `0.3.0-dev.<full commit>`. The exact default `0.3.0` is reserved for a future release. For a fresh `platform.yaml` or `full.yaml` also provide a new private `FORGIA_POSTGRES_PASSWORD`. Start with synthetic data only. See [Coolify and manual updates](CONFIGURATION.md#coolify-and-manual-updates) for the Git-based installation and the `develop` alias.
+
 ## Run a local node
 
 Install Docker Engine with Compose v2.24 or newer. The local image build uses the [development tools](CONTRIBUTING.md). Use Linux amd64 or arm64, a local Docker daemon and a fresh checkout. Published images are not required. Run these commands from the repository root in one shell.
