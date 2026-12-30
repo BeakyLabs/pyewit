@@ -5,13 +5,18 @@ import os
 import secrets
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
 
 from postgres import IMAGE, database, docker, inspect, sql
-from process import check_migrations, check_site
+from process import check_migrations
+from site_checks import check_platform
 from storage import configuration, faults, identity, isolated, require, role_data
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts import images
 
 MIGRATOR = "forgia-migrator"
 PACKAGES = {
@@ -203,18 +208,10 @@ def verify(package, directory, values, builds, external=None):
             audit_network(first)
             db = first["postgres"]["Id"]
         if db:
-            address = next(
-                iter(first["platform"]["NetworkSettings"]["Networks"].values())
-            )["IPAddress"]
-            check_site(address, 8080)
+            check_platform(package, "first", first["platform"], first[MIGRATOR])
             original = identity(project, db)
             if package == "platform":
                 isolated(project, base, clean | values, original)
-            require(
-                first["platform"]["Config"]["User"] == "65532:65532"
-                and first[MIGRATOR]["Image"] == first["platform"]["Image"],
-                "image or user",
-            )
             sql(
                 db,
                 "SET ROLE forgia_provision; INSERT INTO forgia.organizations(id) VALUES(1),(2); SELECT forgia.activate(1); SELECT forgia.activate(2)",
@@ -239,6 +236,7 @@ def verify(package, directory, values, builds, external=None):
         final = ready()
         role_data(project, final, False)
         if db:
+            check_platform(package, "final", final["platform"], final[MIGRATOR])
             db = external or final["postgres"]["Id"]
             require(identity(project, db) == original, "identity or key changed")
             require(
@@ -315,6 +313,29 @@ def external_tls(db, folder, ip=None):
     return {"FORGIA_DB_CA_FILE": str(ca), "FORGIA_DB_ADDRESS": name + ":5432"}
 
 
+def build_fixtures(builds, namespace, directory, sha):
+    # Older daemon builders can apply a=rX as 0444 even to directories.
+    epoch = int(images.command("git", "log", "-1", "--format=%ct", sha))
+    arch = images.native_arch()
+    info = {"worker": images.WORKER, "exporter": images.EXPORTER}
+    with images.builder(info) as builder:
+        Path("reports/fixture-builder.json").write_text(json.dumps(info) + "\n")
+        for role, (image, _) in images.ROLES.items():
+            tag = f"{namespace}/{image}:fixture"
+            archive = directory / (role + ".tar")
+            images.export(builder, role, tag, archive, sha, epoch, arch, fixture=True)
+            docker("image", "load", "--input", str(archive))
+            builds[role] = tag
+            label = docker(
+                "image",
+                "inspect",
+                "--format",
+                '{{index .Config.Labels "org.opencontainers.image.version"}}',
+                tag,
+            )
+            require(label == "local-fixture", "wrong fixture version")
+
+
 if __name__ == "__main__":
     check_migrations(Path("bin/platform").read_bytes())
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
@@ -325,22 +346,8 @@ if __name__ == "__main__":
     tested = json.loads(Path("reports/tested-ids.json").read_text())
     builds = {}
     try:
-        for role, image in IMAGES.items():
-            if role != MIGRATOR:
-                tag = f"{isolated_prefix}/{image}:fixture"
-                docker(
-                    "build",
-                    "--provenance=false",
-                    "--build-arg",
-                    f"ROLE={role}",
-                    "--build-arg",
-                    "VERSION=local-fixture",
-                    "-t",
-                    tag,
-                    ".",
-                )
-                builds[role] = tag
         with tempfile.TemporaryDirectory() as temp:
+            build_fixtures(builds, isolated_prefix, Path(temp), revision)
             for variant, roles in PACKAGES.items():
                 folder = Path(temp) / variant
                 folder.mkdir()

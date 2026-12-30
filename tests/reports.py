@@ -15,6 +15,7 @@ from metrics import (
     verify_profile,
     within_limit,
 )
+from site_checks import verify_sites
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.distribution import tested_images
@@ -49,7 +50,14 @@ def check(directory, sha):
         if data("gitleaks-" + mode) != []:
             raise ValueError("unresolved finding")
     verify_security(directory, data("security"))
-    for image, record in tested_images(sha).items():
+    tested = tested_images(sha)
+    worker = data("images-2")["environment"]
+    if data("fixture-builder") != {
+        field: worker[field] for field in ("driver", "buildkit", "worker", "exporter")
+    }:
+        raise ValueError("fixture builder differs from candidate")
+    verify_sites(directory, tested["forgia"]["id"])
+    for image, record in tested.items():
         verify_scanned(data("trivy-" + image), record)
     web = data("web-duplication")["statistics"]["total"]
     if (

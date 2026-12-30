@@ -119,7 +119,7 @@ def inputs(epoch):
     }
 
 
-def export(name, role, tag, archive, revision, epoch, arch):
+def export(name, role, tag, archive, revision, epoch, arch, *, fixture=False):
     require(not archive.exists(), "stale image archive")
     command(
         "docker",
@@ -139,7 +139,7 @@ def export(name, role, tag, archive, revision, epoch, arch):
         "--build-arg",
         f"REVISION={revision}",
         "--build-arg",
-        f"VERSION=0.3.0-dev.{revision}",
+        "VERSION=local-fixture" if fixture else f"VERSION=0.3.0-dev.{revision}",
         "--build-arg",
         "IMAGE=" + ROLES[role][0],
         "--build-arg",

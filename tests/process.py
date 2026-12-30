@@ -1,5 +1,6 @@
 """Offline command checks plus full lifecycle against the preflight database."""
 
+import hashlib
 import http.client
 import select
 import subprocess
@@ -38,20 +39,38 @@ def check_migrations(image):
         raise RuntimeError("experimental migration bundle")
 
 
-def check_site(host, port):
+DENIED = ("/lab", "/api/identity", "/dist-lab/", "/assets/")
+
+
+def path_key(path):
+    return hashlib.sha256(path.encode()).hexdigest()
+
+
+def web_files():
+    root = Path("web/dist")
+    published = {"/": root / "index.html"}
+    for file in sorted(root.rglob("*")):
+        if file.is_file() and file != published["/"]:
+            published["/" + file.relative_to(root).as_posix()] = file
+    if not any(path.endswith(".js") for path in published):
+        raise RuntimeError("empty web bundle")
+    return published
+
+
+def check_site(host, port, *, results=None):
     connection = http.client.HTTPConnection(host, port, timeout=4)
     try:
-        root = Path("web/dist")
-        published = {"/": root / "index.html"}
-        for file in root.rglob("*"):
-            if file.is_file() and file != published["/"]:
-                published["/" + file.relative_to(root).as_posix()] = file
-        if not any(path.endswith(".js") for path in published):
-            raise RuntimeError("empty web bundle")
-        for path in [*published, "/lab", "/api/identity", "/dist-lab/", "/assets/"]:
+        published = web_files()
+        for path in [*published, *DENIED]:
+            if results is not None:
+                result = results[path_key(path)] = {}
             connection.request("GET", path)
             response = connection.getresponse()
             body = response.read()
+            if results is not None:
+                result["status"] = response.status
+                if path in published and response.status == 200:
+                    result["sha256"] = hashlib.sha256(body).hexdigest()
             if response.status != (200 if path in published else 404) or (
                 path in published and body != published[path].read_bytes()
             ):
