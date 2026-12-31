@@ -593,6 +593,14 @@ a[aria-label^="ForgIA — Vai alla panoramica"] > span:last-child {
   border-style: dashed;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  /* The global nonzero duration would animate the change to full width
+     for one frame, moving the submit button during a click. */
+  .ds-dropzone > .ds-image-aspect {
+    transition-property: none;
+  }
+}
+
 .ds-tab {
   padding: var(--ds-space-unit) calc(var(--ds-space-unit) * 3);
 }

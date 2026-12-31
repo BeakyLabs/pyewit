@@ -28,20 +28,29 @@ const busy = ref(false);
 let disposed = false;
 onScopeDispose(() => {
   disposed = true;
+  window.recordImageStep?.("disposed");
 });
+function invalid() {
+  window.recordImageStep?.("invalid");
+}
 async function submit() {
+  window.recordImageStep?.("validated");
   busy.value = true;
   try {
-    const result = await upload.value!.prepare();
+    const pending = upload.value!.prepare();
+    window.recordImageStep?.("prepare");
+    const result = await pending;
     if (disposed) return;
     if (result !== undefined) logo.value = result ?? undefined;
     revision.value++;
+    window.recordImageStep?.("committed");
     notice.show({ description: tx("Operazione completata"), color: "success" });
   } catch {
     if (!disposed)
       notice.show({ color: "error", title: tx("Immagine non disponibile.") });
   } finally {
     busy.value = false;
+    window.recordImageStep?.("settled");
   }
 }
 </script>
@@ -54,6 +63,7 @@ async function submit() {
       :state="state"
       class="ds-stack-field"
       @submit="submit"
+      @error="invalid"
     >
       <UFormField :label="tx('Nome')" name="name" required
         ><AppInput :aria-label="tx('Nome')" v-model="state.name" class="w-full"

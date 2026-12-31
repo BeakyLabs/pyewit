@@ -1,3 +1,4 @@
+import { lateImage, observeImage } from "./late-image";
 import { collect } from "./measure";
 import { test, expect, type Page, type Locator } from "@playwright/test";
 import {
@@ -934,52 +935,36 @@ test("recover after conversion failure and retain form on retry", async ({
   await button(page, "Salva").click();
   await expect(button(page, "Scarta modifiche")).toHaveCount(0);
 });
-for (const operation of ["encode", "decode", "reject"]) {
+for (const operation of ["encode", "decode", "reject"] as const) {
   test(
     "discard late " + operation + " after switching context",
     async ({ page }) => {
-      const file = await editor(page);
-      const sample = await fixture(page);
-      if (operation === "encode") {
-        await file.setInputFiles(sample);
-        await expect(page.locator("canvas")).toBeVisible();
-        await page.evaluate(() => {
-          const original = HTMLCanvasElement.prototype.toBlob;
-          HTMLCanvasElement.prototype.toBlob = function (cb, type, quality) {
-            original.call(
-              this,
-              (blob) => {
-                Reflect.set(window, "finish", () => cb(blob));
-              },
-              type,
-              quality,
-            );
-          };
-        });
-      } else {
-        await page.evaluate((reject) => {
-          const decode = HTMLImageElement.prototype.decode;
-          HTMLImageElement.prototype.decode = function () {
-            return new Promise<void>((success, fail) => {
-              Reflect.set(window, "finish", () =>
-                reject
-                  ? fail(Error("invalid"))
-                  : decode.call(this).then(success, fail),
-              );
-            });
-          };
-        }, operation === "reject");
-        await file.setInputFiles(sample);
-      }
-      await button(page, "Salva").click();
-      await expect(button(page, "Salva")).toBeDisabled();
-      await page.waitForFunction(() => Reflect.has(window, "finish"));
-      await button(page, "Menu account").click();
-      await page.getByRole("menuitem", { name: "Cambia contesto" }).click();
-      await expect(field(page, "Nome")).toHaveValue("");
-      await page.evaluate(async () => await Reflect.get(window, "finish")());
-      await expect(page.locator("canvas")).toHaveCount(0);
-      await expect(page.locator(".forgia-notification")).toHaveCount(0);
+      await lateImage(page, operation, async (events) => {
+        const file = await editor(page);
+        const save = button(page, "Salva");
+        await save.evaluate(observeImage, operation);
+        await file.setInputFiles(await fixture(page));
+        if (operation === "encode")
+          await expect(page.locator("canvas")).toBeVisible();
+        await save.click();
+        await expect(save).toBeDisabled();
+        await expect.poll(() => events).toContain("held");
+        await expect(save).toBeDisabled();
+        const box = (await save.boundingBox())!;
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+        await expect(save).toBeDisabled();
+        await button(page, "Menu account").click();
+        await page.getByRole("menuitem", { name: "Cambia contesto" }).click();
+        await expect(field(page, "Nome")).toHaveValue("");
+        await expect.poll(() => events).toContain("disposed");
+        expect(events).not.toContain("settled");
+        await page.evaluate(() => window.finishImage());
+        await expect.poll(() => events).toContain("settled");
+        await expect(page.locator("canvas")).toHaveCount(0);
+        await expect(page.locator(".forgia-notification")).toHaveCount(0);
+        await expect(field(page, "Nome")).toHaveValue("");
+        await expect(save).toBeEnabled();
+      });
     },
   );
 }
