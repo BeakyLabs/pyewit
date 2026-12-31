@@ -78,6 +78,7 @@ def database(external):
         env = clean_env() | {
             "FORGIA_POSTGRES_PASSWORD": password,
             "FORGIA_POSTGRES_DIR": work,
+            "FORGIA_PROXY_NETWORK": project + "-proxy",
         }
         base = (
             "compose",

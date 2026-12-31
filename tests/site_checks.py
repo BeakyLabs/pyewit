@@ -83,7 +83,7 @@ def expected_files():
     }
 
 
-def check_platform(package, phase, platform, migrator):
+def check_platform(package, phase, platform, migrator, proxy):
     report = {"stage": "identity", "entries": {}, "http": {}}
     try:
         user = platform["Config"]["User"]
@@ -95,9 +95,7 @@ def check_platform(package, phase, platform, migrator):
         report["stage"] = "inventory"
         inventory(platform["Id"], report)
         # Re-read the current container's address even if the alias did not change.
-        address = next(iter(platform["NetworkSettings"]["Networks"].values()))[
-            "IPAddress"
-        ]
+        address = platform["NetworkSettings"]["Networks"][proxy]["IPAddress"]
         report["stage"] = "http"
         check_site(address, 8080, results=report["http"])
         report["stage"] = "contents"

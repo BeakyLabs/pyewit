@@ -12,8 +12,17 @@ from pathlib import Path
 
 from postgres import IMAGE, database, docker, inspect, sql
 from process import check_migrations
+from proxy_network import NAME, check_live, check_settings, switch_networks, upstream
 from site_checks import check_platform
-from storage import configuration, faults, identity, isolated, require, role_data
+from storage import (
+    configuration,
+    faults,
+    identity,
+    isolated,
+    require,
+    role_data,
+    volume,
+)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts import images
@@ -73,6 +82,9 @@ def audit_network(state):
 
 def verify(package, directory, values, builds, external=None):
     project = "forgiatest" + secrets.token_hex(7)
+    proxy = project + "-proxy" if "platform" in PACKAGES[package] else None
+    if proxy:
+        values = values | {NAME: proxy}
     standalone = directory / "compose.yaml"
     shutil.copyfile(f"compose/{package}.yaml", standalone)
     base = ["docker", "compose", "-p", project, "-f", str(standalone)]
@@ -138,11 +150,12 @@ def verify(package, directory, values, builds, external=None):
         == json.loads(compose("config", "--format", "json", env_file=False).stdout),
         "ENV and file disagree",
     )
-    services = json.loads(config)["services"]
+    model = json.loads(config)
+    check_settings(compose, values, model)
+    services = model["services"]
     require(set(services) == PACKAGES[package], package)
     configuration(compose, values, services, base, directory, clean)
     for name, service in services.items():
-        require(not service.get("ports"), "unexpected host port")
         if name != "postgres":
             require(
                 values.get("FORGIA_POSTGRES_PASSWORD", "unused-marker")
@@ -177,6 +190,13 @@ def verify(package, directory, values, builds, external=None):
                 )
             else:
                 require(not mounts, "unrelated key mount")
+
+    def logins():
+        return tuple(
+            volume(project, store, "sha256sum password")
+            for store in ("appauth", "migratorauth")
+        )
+
     try:
         # Only the public PostgreSQL dependency may need pulling on a clean host.
         if "postgres" in services:
@@ -202,13 +222,16 @@ def verify(package, directory, values, builds, external=None):
             compose("down", "--volumes")
         compose("up", "--pull", "never", "-d", env_file=False)
         first = ready()
+        managed = check_live(first, proxy, project)
         role_data(project, first, True)
         db = external
         if "postgres" in first:
             audit_network(first)
+            passwords = logins()
             db = first["postgres"]["Id"]
         if db:
-            check_platform(package, "first", first["platform"], first[MIGRATOR])
+            upstream(first, proxy)
+            check_platform(package, "first", first["platform"], first[MIGRATOR], proxy)
             original = identity(project, db)
             if package == "platform":
                 isolated(project, base, clean | values, original)
@@ -222,6 +245,9 @@ def verify(package, directory, values, builds, external=None):
             compose("restart")
         second = ready()
         require(
+            check_live(second, proxy, project) == managed, "network changed on restart"
+        )
+        require(
             all(
                 item["State"]["StartedAt"] != first[name]["State"]["StartedAt"]
                 for name, item in second.items()
@@ -234,16 +260,29 @@ def verify(package, directory, values, builds, external=None):
             docker("tag", f"{prefix}/{IMAGES[name]}:{version}", services[name]["image"])
         compose("up", "--pull", "never", "-d", "--force-recreate")
         final = ready()
-        role_data(project, final, False)
+        check_live(final, proxy, project)
+
+        def verify_data(snapshot):
+            role_data(project, snapshot, False)
+            if "postgres" in snapshot:
+                require(logins() == passwords, "login files changed")
+            if db:
+                current = external or snapshot["postgres"]["Id"]
+                require(
+                    identity(project, current) == original, "identity or key changed"
+                )
+                require(
+                    sql(
+                        current,
+                        "SELECT count(*) FROM forgia.organizations WHERE state='ready'",
+                    )
+                    == "2",
+                    "lost data",
+                )
+
+        verify_data(final)
         if db:
-            check_platform(package, "final", final["platform"], final[MIGRATOR])
-            db = external or final["postgres"]["Id"]
-            require(identity(project, db) == original, "identity or key changed")
-            require(
-                sql(db, "SELECT count(*) FROM forgia.organizations WHERE state='ready'")
-                == "2",
-                "lost data",
-            )
+            check_platform(package, "final", final["platform"], final[MIGRATOR], proxy)
         for name, item in final.items():
             require(item["Id"] != first[name]["Id"], "recreation failed")
             if name != "postgres":
@@ -272,6 +311,9 @@ def verify(package, directory, values, builds, external=None):
                     f"{name} stopped" in compose("logs", name).stdout,
                     "missing shutdown",
                 )
+        if proxy:
+            switch_networks(compose, ready, values, project, verify_data)
+            print(package, "proxy lifecycle OK", flush=True)
         print(package, "OK", flush=True)
     finally:
         compose("down", "--volumes")

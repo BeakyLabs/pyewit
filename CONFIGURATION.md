@@ -19,6 +19,8 @@ Set only the variables for your package. Use a private `.env` with mode 0600 or 
 |---|---|
 | `FORGIA_IMAGE_PREFIX` | Registry and namespace, default `ghcr.io/fucinalabs`. Override for development builds. |
 | `FORGIA_VERSION` | Common tag, default `0.3.0` (reserved). For this preview select a published exact development tag. Images are `forgia`, `forgia-gateway`, `forgia-runner` and `forgia-sandbox-manager`. |
+| `FORGIA_PROXY_NETWORK` | Required for every [Web package](#proxy-network). Supply a unique name for this installation. |
+| `FORGIA_PROXY_EXTERNAL` | `false` creates a managed network. `true` selects an existing one. |
 | `FORGIA_POSTGRES_IMAGE` | Separate database image, default `postgres:17-bookworm`. Use a compatible 17.x image and data directory. |
 | `FORGIA_POSTGRES_PASSWORD` | Required only for full and platform. Supplied to PostgreSQL alone at initial setup. Changing it does not rotate existing credentials. |
 | `FORGIA_DB_ADDRESS` | Required for platform-external-db. Supply `host:port` or `[IPv6]:port`, without credentials. Other Platform packages use `forgia-db-internal:5432`. |
@@ -39,6 +41,28 @@ The Platform image includes the compiled interface and sets `FORGIA_WEB_ADDRESS=
 
 Only the anonymous page, bundled assets and license files are available. The process serves static files from its trusted image. Do not mount writable content over `/web/dist`. A browser stores non-sensitive preferences in host cookies for up to a year. They apply across tabs and ports on that host. Cookies provide no identity or permissions. Clear the site's cookies to return to defaults.
 
+### Proxy network
+
+For `full`, `platform` and `platform-external-db`, set `FORGIA_PROXY_NETWORK` to a distinct network name for this installation, for example a private site identifier followed by `-web`. Use a short lower-case DNS label with letters, digits and internal hyphens. Keep the whole upstream alias (including `-platform`) within 63 characters. Empty and missing names fail configuration. The three node-only packages ignore both proxy settings.
+
+| `FORGIA_PROXY_EXTERNAL` | What to provide |
+|---|---|
+| `false` (default) | A new, unused name. Compose creates the network and manages its lifetime. Attach your external reverse proxy to it after creation. |
+| `true` | The exact name of a dedicated network already provisioned for the proxy on this daemon. Compose must find it at startup and leaves it in place at teardown. |
+
+Choose a unique, stable project name **and** a unique network name. [Compose uses an explicit network name as supplied](https://docs.docker.com/reference/compose-file/networks/#name) across the entire daemon. Never reuse another project's network, a built-in network, the application's default network, a manager-wide network or the database network. Never copy a populated proxy setting to a new installation. Compose can warn and still reuse a network. Before a first start, list names and check the owner and members of any existing network. Stop on a collision. For a managed restart, verify the project and network labels against the original installation.
+
+```sh
+docker network ls --format '{{.Name}}'
+docker network inspect --format '{{.Id}} {{with .Labels}}{{index . "com.docker.compose.project"}} {{index . "com.docker.compose.network"}}{{end}} {{range .Containers}}{{.Name}} {{end}}' NETWORK_NAME
+```
+
+Replace `NETWORK_NAME` with the actual name when inspecting an existing network. For managed networks the labels must identify your project and `proxy`. Keep the proxy's own lifecycle separate. On this network route HTTP to `<network-name>-platform:8080`. Use the specific alias if the proxy serves multiple projects. Terminate HTTPS and manage certificates, DNS and access policy on your proxy. Only Platform joins this network from these packages. Platform also keeps its application and database connections. Anyone who can attach to an application or proxy network can potentially reach the Web listener. Restrict Docker access and network membership. Revoke a peer by disconnecting it and removing its routing and access rights.
+
+To change mode or network name, back up the original settings and storage. Stop proxy traffic and disconnect the proxy from a managed network. Run `docker compose down` with the original project, file and environment, **without** `--volumes`. Check network ownership again, set the new name and boolean, then run `config -q` and `up -d` with the same project and storage. A restart alone cannot change membership. A missing external network must stop startup. Restore that network or revert the settings explicitly. Never switch to a published port. Verify health, migration exit, installation identity, keys, data and proxy routing before reopening traffic. An old instance may still be running after a failed update.
+
+**Local checks.** Docker Compose 2.24.0 and 5.8.1 resolved all six definitions and rejected missing Web network names and invalid booleans. On Linux ARM64 with Compose 5.8.1, the bundled Platform served the page over an isolated HTTPS proxy in both modes and after switching back. The test rejected a missing external network and retained the installation, keys and data. Check your actual Coolify configuration separately. This preview serves static content. Streaming and WebSocket traffic still require later verification.
+
 ## PostgreSQL
 
 Use one dedicated, fresh PostgreSQL 17 cluster and database named `forgia`. Require SCRAM authentication for TCP clients, UTF-8 and trusted administrator access. Keep the cluster, credential files, logs and volumes private. Never enable parameter or statement logging for secret-bearing operations. This preview supports synthetic installations only. Use an empty bootstrapped database or a verified installation of the consolidated baseline. Older experimental databases require [separate assessment](#incompatible-experimental-databases).
@@ -47,7 +71,7 @@ The dedicated `forgiakeys` volume inherits mode 0700 and UID 65532 from the Plat
 
 ### Bundled database
 
-For `platform` and `full`, set a strong unique `FORGIA_POSTGRES_PASSWORD` in your private environment. A randomly generated hexadecimal value avoids interpolation. Choose a published development tag as described below.
+For `platform` and `full`, choose the [proxy network](#proxy-network) and set a strong unique `FORGIA_POSTGRES_PASSWORD` in your private environment. A randomly generated hexadecimal value avoids interpolation. Choose a published development tag as described below.
 
 ```sh
 docker compose --env-file .env -p forgia-preview -f compose/platform.yaml config -q
@@ -63,7 +87,7 @@ For advanced storage supply dedicated absolute host paths instead of volume name
 
 An administrator creates the empty database, connects to it and executes [bootstrap.sql](compose/bootstrap.sql) once with error stop enabled. Use a protected psql session to set distinct passwords with `\password forgia_app` and `\password forgia_migrator`. Do not give the application an administrative account. Allow connections from both containers and reserve headroom for administration and migrations beyond 24 directory and 24 organization sessions per process.
 
-Set `FORGIA_DB_ADDRESS`, `FORGIA_APP_PASSWORD` and `FORGIA_MIGRATOR_PASSWORD` in the private environment. Each service receives only its own password as `FORGIA_DB_PASSWORD`. Use a hostname covered by the server certificate. `FORGIA_DB_TLS` defaults to `verify-full`. `FORGIA_DB_CA_FILE` points to a readable public CA bundle on the Docker host, by default `/etc/ssl/certs/ca-certificates.crt`. Only an isolated test network should use `disable`. Follow the bundled example with `compose/platform-external-db.yaml`. This package starts no local database. Use the same image tag across all packages.
+Choose the [proxy network](#proxy-network) and set `FORGIA_DB_ADDRESS`, `FORGIA_APP_PASSWORD` and `FORGIA_MIGRATOR_PASSWORD` in the private environment. Each service receives only its own password as `FORGIA_DB_PASSWORD`. Use a hostname covered by the server certificate. `FORGIA_DB_TLS` defaults to `verify-full`. `FORGIA_DB_CA_FILE` points to a readable public CA bundle on the Docker host, by default `/etc/ssl/certs/ca-certificates.crt`. Only an isolated test network should use `disable`. Follow the bundled example with `compose/platform-external-db.yaml`. This package starts no local database. Use the same image tag across all packages.
 
 ### Role matrix
 
@@ -117,8 +141,8 @@ For `organization unavailable` use the numeric ID to check `SELECT id,state FROM
 
 1. Confirm a successful Quality run on the intended commit, all four published indexes with both architectures and successful anonymous pulls. Use `FORGIA_VERSION=0.3.0-dev.<full commit>` for the first deployment. For a subsequent redeploy test, use `FORGIA_VERSION=develop` only after all four aliases match the verified indexes. Never consume a moving alias during a push, a failed promotion or an unverified run. A registry cannot switch four repositories atomically.
 2. In Coolify choose **Public Git Repository**, `https://github.com/FucinaLabs/forgIA`, branch `develop/0.3.0`, **Docker Compose**, base `/` and e.g. `/compose/platform.yaml`. Use the normal parser. Leave raw mode, predefined networks, automatic deployment and preview deployments off. Assign only Platform a private HTTPS domain routed to internal port 8080. Keep DNS, trusted certificates and TLS termination on the administrator's proxy. Do not publish host ports or assign domains to other services.
-3. In Environment Variables set the version and the required runtime secrets. Bundled Platform needs only the initial PostgreSQL password in addition to the version. External Platform needs the database address and two login passwords, plus a CA path if the host bundle is insufficient. Node, Gateway and Runner need just the version. Keep the image prefix and PostgreSQL image defaults for standard installations. Do not add unrelated secrets. Fixed `masked` entries prevent a manager-supplied environment file from distributing a password to other services. Do not override them inside the Compose definition.
-4. Before deployment confirm the parsed image references, project volumes, separate internal database network and alias, masked inputs, migration dependency and `restart: "no"`. Check [Coolify Compose behavior](https://coolify.io/docs/docs/applications/builds/docker-compose) for the installed version. Older releases can interpret path variables differently. Managers may [add networks and a common environment file](https://github.com/coollabsio/coolify/blob/main/bootstrap/helpers/parsers.php). Stop if isolation, storage, required variables or dependency conditions change.
+3. In Environment Variables set the version and the required runtime secrets. For all three Web packages set `FORGIA_PROXY_NETWORK` and check `FORGIA_PROXY_EXTERNAL`. Add these runtime variables explicitly if discovery misses them. Follow the [network selection and ownership checks](#proxy-network). For an existing dedicated proxy network supply its exact name and `true`. For a new name use `false` and arrange proxy attachment. The global predefined-network option is separate. Bundled Platform also needs the initial PostgreSQL password. External Platform needs the database address and two login passwords, plus a CA path if the host bundle is insufficient. Node, Gateway and Runner need just the version. Keep the image prefix and PostgreSQL image defaults for standard installations. Do not add unrelated secrets. Fixed `masked` entries prevent a manager-supplied environment file from distributing a password to other services. Do not override them inside the Compose definition.
+4. Before deployment confirm the parsed image references, project volumes, separate internal database network and alias, masked inputs, migration dependency and `restart: "no"`. Confirm the proxy network name and boolean survive Reload Compose, only Platform joins the selected network, and no service has a host port. Verify the router targets the intended network and upstream. Check [Coolify Compose behavior](https://coolify.io/docs/applications/builds/docker-compose) for the installed version. Older releases can interpret path variables differently. Managers may [add networks and a common environment file](https://github.com/coollabsio/coolify/blob/main/bootstrap/helpers/parsers.php). Stop if isolation, storage, required variables or dependency conditions change.
 5. Deploy manually. Expect healthy PostgreSQL, one `migrations complete` and exit 0 from `forgia-migrator`, then healthy Platform and HTTP 200 on the private HTTPS site. The health probe checks the page after database validation at startup. A stopped one-shot can affect aggregate status in some managers. Verify its exit code and service order separately. Other roles report `started (process only)`. They have no public listeners.
 
 ### Verify and recover an update

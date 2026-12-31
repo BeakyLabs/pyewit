@@ -68,6 +68,9 @@ def identity(project, db):
 
 def isolated(project, base, env, original):
     other = "forgiatest" + secrets.token_hex(7)
+    first = env["FORGIA_PROXY_NETWORK"]
+    second = other + "-proxy"
+    env = env | {"FORGIA_PROXY_NETWORK": second}
     cmd = [other if arg == project else arg for arg in base]
     root = Path(base[-1]).parent
     network = root / "extra.json"
@@ -96,6 +99,17 @@ def isolated(project, base, env, original):
     try:
         run("up", "--pull", "never", "-d")
         db = run("ps", "-q", "postgres")
+        other_platform = run("ps", "-q", "platform")
+        for proxy, owner in [(first, project), (second, other)]:
+            (detail,) = json.loads(docker("network", "inspect", proxy))
+            (member,) = detail["Containers"]
+            require(
+                detail["Labels"]["com.docker.compose.project"] == owner
+                and (member == other_platform) == (owner == other)
+                and inspect(member)["Config"]["Labels"]["com.docker.compose.project"]
+                == owner,
+                "shared proxy network",
+            )
         shared = inspect(db)["NetworkSettings"]["Networks"][other + "_default"]
         result = subprocess.run(
             [

@@ -24,7 +24,11 @@ services:
     volumes:
       - ${FORGIA_KEY_DIR:-forgiakeys}:/run/keys:ro
       - ${FORGIA_APP_CREDENTIAL_DIR:-appauth}:/run/db:ro
-    networks: [default, database]
+    networks:
+      default: {}
+      database: {}
+      proxy:
+        aliases: ["${FORGIA_PROXY_NETWORK:?set FORGIA_PROXY_NETWORK per installation}-platform"]
     depends_on:
       forgia-migrator:
         condition: service_completed_successfully
@@ -169,3 +173,6 @@ volumes:
 networks:
   database:
     internal: true
+  proxy:
+    name: ${FORGIA_PROXY_NETWORK:?set FORGIA_PROXY_NETWORK per installation}
+    external: ${FORGIA_PROXY_EXTERNAL:-false}

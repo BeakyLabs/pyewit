@@ -6,7 +6,7 @@ ForgIA currently provides four foreground processes and six Docker Compose packa
 
 ## Install from a published development build
 
-Choose [one Compose file](CONFIGURATION.md) from this branch. Docker Engine and Compose v2.24+ can run it on Linux amd64 or arm64 without the source tree or development tools. First confirm that all four packages for the desired commit are public and verified. Set `FORGIA_VERSION` to `0.3.0-dev.<full commit>`. The exact default `0.3.0` is reserved for a future release. For a fresh `platform.yaml` or `full.yaml` also provide a new private `FORGIA_POSTGRES_PASSWORD`. Start with synthetic data only. See [Coolify and manual updates](CONFIGURATION.md#coolify-and-manual-updates) for the Git-based installation and the `develop` alias.
+Choose [one Compose file](CONFIGURATION.md) from this branch. Docker Engine and Compose v2.24+ can run it on Linux amd64 or arm64 without the source tree or development tools. First confirm that all four packages for the desired commit are public and verified. Set `FORGIA_VERSION` to `0.3.0-dev.<full commit>`. The exact default `0.3.0` is reserved for a future release. For all three Web packages choose a unique `FORGIA_PROXY_NETWORK` and follow [proxy setup](CONFIGURATION.md#proxy-network). Only set `FORGIA_PROXY_EXTERNAL=true` for an existing dedicated network. For a fresh `platform.yaml` or `full.yaml` also provide a new private `FORGIA_POSTGRES_PASSWORD`. Start with synthetic data only. See [Coolify and manual updates](CONFIGURATION.md#coolify-and-manual-updates) for the Git-based installation and the `develop` alias.
 
 ## Run a local node
 

@@ -60,7 +60,12 @@ class Site(unittest.TestCase):
             "Id": phase,
             "Image": image,
             "Config": {"User": "65532:65532", "Env": ["private-marker"]},
-            "NetworkSettings": {"Networks": {"default": {"IPAddress": address}}},
+            "NetworkSettings": {
+                "Networks": {
+                    "database": {"IPAddress": "192.0.2.99"},
+                    "proxy-test": {"IPAddress": address},
+                }
+            },
         }
 
         def response():
@@ -80,7 +85,7 @@ class Site(unittest.TestCase):
             return result
 
         self.http.return_value.getresponse.side_effect = response
-        check_platform(package, phase, platform, {"Image": image})
+        check_platform(package, phase, platform, {"Image": image}, "proxy-test")
 
     def test_both_images_and_all_packages(self):
         for package in ("full", "platform", "platform-external-db"):

@@ -25,6 +25,10 @@ services:
     volumes:
       - ${FORGIA_KEY_DIR:-forgiakeys}:/run/keys:ro
       - ${FORGIA_DB_CA_FILE:-/etc/ssl/certs/ca-certificates.crt}:/run/db/ca.pem:ro
+    networks:
+      default: {}
+      proxy:
+        aliases: ["${FORGIA_PROXY_NETWORK:?set FORGIA_PROXY_NETWORK per installation}-platform"]
     depends_on:
       forgia-migrator:
         condition: service_completed_successfully
@@ -52,3 +56,7 @@ services:
       - ${FORGIA_DB_CA_FILE:-/etc/ssl/certs/ca-certificates.crt}:/run/db/ca.pem:ro
 volumes:
   forgiakeys: {}
+networks:
+  proxy:
+    name: ${FORGIA_PROXY_NETWORK:?set FORGIA_PROXY_NETWORK per installation}
+    external: ${FORGIA_PROXY_EXTERNAL:-false}
