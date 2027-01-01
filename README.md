@@ -6,9 +6,24 @@ Pyewit currently provides four foreground processes and six Docker Compose packa
 
 ## Install from a published development build
 
-Use a new, dedicated Pyewit installation. Do not reuse another product’s volumes, credentials or configuration. The repository and registry paths below are targets until publication has been independently verified.
+[BeakyLabs/pyewit](https://github.com/BeakyLabs/pyewit) is the official source repository. Check image availability separately for the full commit SHA you want to install.
 
-Choose [one Compose file](CONFIGURATION.md) from this branch. Docker Engine and Compose v2.24+ can run it on Linux amd64 or arm64 without the source tree or development tools. First confirm that all four packages for the desired commit are public and verified. Set `PYEWIT_VERSION` to `0.3.0-dev.<full commit>`. The exact default `0.3.0` is reserved for a future release. For all three Web packages choose a unique `PYEWIT_PROXY_NETWORK` and follow [proxy setup](CONFIGURATION.md#proxy-network). Only set `PYEWIT_PROXY_EXTERNAL=true` for an existing dedicated network. For a fresh `platform.yaml` or `full.yaml` also provide a new private `PYEWIT_POSTGRES_PASSWORD`. Start with synthetic data only. See [Coolify and manual updates](CONFIGURATION.md#coolify-and-manual-updates) for the Git-based installation and the `develop` alias.
+1. Find the [Quality run](https://github.com/BeakyLabs/pyewit/actions/workflows/quality.yml) for the push of that SHA to `develop/0.3.0`. Require a successful run and a successful `publish-development` job. A skipped job leaves publication unverified. Record the [index and platform digests](CONTRIBUTING.md#compose-and-development-distribution) from the job summary.
+2. On a clean Docker host with Buildx and no registry credentials, set `SHA` to that full commit SHA and run the following checks. Compare each index digest and both Linux manifest digests with the summary. Proceed only if all four images match and all eight anonymous pulls succeed.
+
+```sh
+(
+  set -eu
+  for image in pyewit pyewit-gateway pyewit-runner pyewit-sandbox-manager; do
+    ref="ghcr.io/beakylabs/$image:0.3.0-dev.${SHA:?Set SHA to the full commit SHA}"
+    docker buildx imagetools inspect "$ref"
+    docker pull --platform linux/amd64 "$ref"
+    docker pull --platform linux/arm64 "$ref"
+  done
+)
+```
+
+Use a new, dedicated Pyewit installation. Do not reuse another product’s volumes, credentials or configuration. Choose [one Compose file](CONFIGURATION.md) from this branch. Docker Engine and Compose v2.24+ can run it on Linux amd64 or arm64 without the source tree or development tools. Set `PYEWIT_VERSION` to `0.3.0-dev.<full commit>`. The exact default `0.3.0` is reserved for a future release. For all three Web packages choose a unique `PYEWIT_PROXY_NETWORK` and follow [proxy setup](CONFIGURATION.md#proxy-network). Only set `PYEWIT_PROXY_EXTERNAL=true` for an existing dedicated network. For a fresh `platform.yaml` or `full.yaml` also provide a new private `PYEWIT_POSTGRES_PASSWORD`. Start with synthetic data only. See [Coolify and manual updates](CONFIGURATION.md#coolify-and-manual-updates) for the Git-based installation and the `develop` alias.
 
 ## Run a local node
 
