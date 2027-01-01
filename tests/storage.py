@@ -282,8 +282,10 @@ def configuration(compose, values, services, base, directory, clean):
         else:
             default = defaults[name]["image"]
             require(
-                default.startswith("ghcr.io/beakylabs/")
-                and default.endswith(":0.3.0")
+                default
+                == "ghcr.io/beakylabs/"
+                + service["image"].rsplit("/", 1)[1].split(":")[0]
+                + ":0.3.0"
                 and service["pull_policy"] == "always",
                 "default or pull policy",
             )

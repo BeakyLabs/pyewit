@@ -226,7 +226,9 @@ class Publication(unittest.TestCase):
         for change in (
             {"after": "other"},
             {"deleted": True},
-            {"repository": {"fork": True}},
+            {"repository": {"fork": True, "full_name": dist.REPO}},
+            {"repository": {"fork": False, "full_name": "other/pyewit"}},
+            {"repository": {"fork": False, "full_name": "BeakyLabs/other"}},
         ):
             self.assertFalse(dist.trusted(env, event | change, SHA))
 
