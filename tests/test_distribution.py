@@ -3,7 +3,6 @@
 import gzip
 import io
 import json
-import re
 import tarfile
 import tempfile
 import unittest
@@ -168,7 +167,7 @@ class Publication(unittest.TestCase):
                     {},
                     dist.encode(
                         {
-                            "ref": "refs/heads/" + dist.BRANCH,
+                            "ref": "refs/heads/" + registry.BRANCH,
                             "object": {"sha": "2" * 64},
                         }
                     ),
@@ -199,39 +198,6 @@ class Publication(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "missing"):
             self.publish()
 
-    def test_event(self):
-        env = {
-            "GITHUB_EVENT_NAME": "push",
-            "GITHUB_REPOSITORY": dist.REPO,
-            "GITHUB_REF": "refs/heads/" + dist.BRANCH,
-            "GITHUB_SHA": SHA,
-        }
-        event = {
-            "after": SHA,
-            "deleted": False,
-            "repository": {"fork": False, "full_name": dist.REPO},
-        }
-        self.assertTrue(dist.trusted(env, event, SHA))
-        for name in (
-            "schedule",
-            "workflow_dispatch",
-            "pull_request",
-            "pull_request_target",
-        ):
-            self.assertFalse(
-                dist.trusted(env | {"GITHUB_EVENT_NAME": name}, event, SHA)
-            )
-        for key in ("GITHUB_REPOSITORY", "GITHUB_REF", "GITHUB_SHA"):
-            self.assertFalse(dist.trusted(env | {key: "other"}, event, SHA))
-        for change in (
-            {"after": "other"},
-            {"deleted": True},
-            {"repository": {"fork": True, "full_name": dist.REPO}},
-            {"repository": {"fork": False, "full_name": "other/pyewit"}},
-            {"repository": {"fork": False, "full_name": "BeakyLabs/other"}},
-        ):
-            self.assertFalse(dist.trusted(env, event | change, SHA))
-
     def test_no_redirect_or_false_confirmation(self):
         with patch("scripts.registry.request", return_value=(200, {}, b'{"token":""}')):
             client = registry.Registry("pyewit", "", "", lambda: None)
@@ -256,36 +222,3 @@ class Publication(unittest.TestCase):
             self.assertRaisesRegex(RuntimeError, "digest"),
         ):
             client.read(TAG)
-
-    def test_workflow(self):
-        flow = Path(".github/workflows/quality.yml").read_text()
-        verify, publish = flow.split("\n  publish-development:")
-        self.assertNotIn(": write", verify)
-        self.assertEqual(flow.count(": write"), 1)
-        self.assertIn("packages: write", publish)
-        self.assertNotIn("secrets.", publish)
-        self.assertEqual(
-            flow.count("persist-credentials: false"), flow.count("actions/checkout@")
-        )
-        for ref in re.findall(r"uses: (\S+)", flow):
-            self.assertRegex(
-                ref,
-                r"^actions/(checkout|download-artifact|upload-artifact)@[a-f0-9]{40}$",
-            )
-        self.assertIn('["amd64","arm64"]', verify)
-        self.assertIn("ubuntu-24.04-arm", verify)
-        for condition in [
-            "!cancelled()",
-            "github.event_name == 'push'",
-            "github.repository == 'BeakyLabs/pyewit'",
-            "github.ref == 'refs/heads/develop/0.3.0'",
-            "github.event.repository.fork == false",
-            "github.event.deleted == false",
-            "needs.verify.result == 'success'",
-            "needs.select-cold.result == 'success'",
-            "needs.select-cold.outputs.run == 'true' && needs.cold-setup-amd64.result == 'success'",
-            "needs.select-cold.outputs.run == 'false' && needs.cold-setup-amd64.result == 'skipped'",
-            "group: pyewit-ghcr-development",
-            "cancel-in-progress: false",
-        ]:
-            self.assertIn(condition, publish)

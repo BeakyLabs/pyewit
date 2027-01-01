@@ -1,0 +1,96 @@
+name: Publish development
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Full verified commit at the tip of develop/0.3.0
+        type: string
+        required: true
+      quality_run:
+        description: Successful Quality run ID
+        type: string
+        required: true
+      quality_attempt:
+        description: Complete Quality attempt number
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: pyewit-ghcr-development
+  cancel-in-progress: false
+
+env:
+  VERIFIED_SHA: ${{ vars.PYEWIT_VERIFIED_SHA }}
+
+jobs:
+  inspect:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.repository == 'BeakyLabs/pyewit' &&
+      github.ref == 'refs/heads/develop/0.3.0' && github.event.repository.fork == false &&
+      github.actor == 'MarcoCastano' && github.triggering_actor == 'MarcoCastano' &&
+      github.actor_id == '20561555' && github.run_attempt == '1' &&
+      github.sha == inputs.sha && github.sha == vars.PYEWIT_VERIFIED_SHA
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      plan: ${{ steps.review.outputs.plan }}
+      amd64: ${{ steps.review.outputs.amd64 }}
+      arm64: ${{ steps.review.outputs.arm64 }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - id: review
+        name: Show verified run and artifacts before approval
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -B -m scripts.distribution inspect
+
+  publish-development:
+    needs: inspect
+    if: >-
+      needs.inspect.result == 'success' &&
+      github.event_name == 'workflow_dispatch' && github.repository == 'BeakyLabs/pyewit' &&
+      github.ref == 'refs/heads/develop/0.3.0' && github.event.repository.fork == false &&
+      github.actor == 'MarcoCastano' && github.triggering_actor == 'MarcoCastano' &&
+      github.actor_id == '20561555' && github.run_attempt == '1' &&
+      github.sha == inputs.sha && github.sha == vars.PYEWIT_VERIFIED_SHA
+    environment: ghcr-development
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+    env:
+      REVIEW_PLAN: ${{ needs.inspect.outputs.plan }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check approval and revalidate the plan
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -B -m scripts.distribution authorize
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.quality_run }}
+          artifact-ids: ${{ needs.inspect.outputs.amd64 }}
+          digest-mismatch: error
+          path: ${{ runner.temp }}/verified/amd64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.quality_run }}
+          artifact-ids: ${{ needs.inspect.outputs.arm64 }}
+          digest-mismatch: error
+          path: ${{ runner.temp }}/verified/arm64
+      - name: Verify the complete set and promote development images
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -B -m scripts.distribution publish "$RUNNER_TEMP/verified" | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash

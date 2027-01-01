@@ -12,16 +12,12 @@ import sys
 import tarfile
 from pathlib import Path
 
-from scripts.registry import BRANCH, INDEX, MANIFEST, REPO, Registry, current, digest
+from scripts.promotion import authorize, require
+from scripts.registry import INDEX, MANIFEST, REPO, Registry, current, digest
 
 IMAGES = ("pyewit-gateway", "pyewit-runner", "pyewit-sandbox-manager", "pyewit")
 ARCHES = ("amd64", "arm64")
 OCI = "application/vnd.oci.image."
-
-
-def require(ok, message):
-    if not ok:
-        raise RuntimeError(message)
 
 
 def encode(value):
@@ -314,22 +310,14 @@ def promote(images, sha, clients, check):
     print("develop verified", sha)
 
 
-def trusted(env, event, sha):
-    return (
-        env["GITHUB_EVENT_NAME"] == "push"
-        and env["GITHUB_REPOSITORY"] == REPO
-        and env["GITHUB_REF"] == "refs/heads/" + BRANCH
-        and event["repository"]["fork"] is False
-        and event["repository"]["full_name"] == REPO
-        and event["deleted"] is False
-        and sha == event["after"] == env["GITHUB_SHA"]
-        and re.fullmatch(r"[a-f0-9]{40}(?:[a-f0-9]{24})?", sha) is not None
-    )
-
-
 def main():
-    mode, directory = sys.argv[1:]
+    mode, *args = sys.argv[1:]
     sha = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+    env = os.environ
+    if mode in ("inspect", "authorize") and not args:
+        authorize(env, sha, approved=mode == "authorize")
+        return
+    (directory,) = args
     folder = Path(directory)
     if mode == "check":
         require(folder == Path("reports"), "unexpected reports directory")
@@ -338,23 +326,22 @@ def main():
     if mode == "pack":
         pack(folder, sha)
         return
-    env = os.environ
-    require(
-        mode == "publish"
-        and trusted(env, json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text()), sha),
-        "unauthorized event",
-    )
+    require(mode == "publish", "unexpected operation")
+    authorize(env, sha, approved=True)
     images = bundle(folder, sha)
     token = env["GITHUB_TOKEN"]
 
     def check():
         current(token, sha)
 
-    check()
+    def revalidate():
+        authorize(env, sha, approved=True)
+
+    revalidate()
     clients = {
         name: Registry(name, env["GITHUB_ACTOR"], token, check) for name in IMAGES
     }
-    promote(images, sha, clients, check)
+    promote(images, sha, clients, revalidate)
 
 
 if __name__ == "__main__":

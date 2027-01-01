@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       cold_amd64:
-        description: Test a fresh installation on Linux x64
+        description: Run full native checks and a fresh Linux x64 installation
         type: boolean
         default: false
   schedule:
@@ -19,7 +19,7 @@ jobs:
       fail-fast: false
       matrix:
         arch: >-
-          ${{ fromJSON(github.event_name == 'push' && github.repository == 'BeakyLabs/pyewit' && github.ref == 'refs/heads/develop/0.3.0' && github.event.repository.fork == false && github.event.deleted == false && '["amd64","arm64"]' || '["amd64"]') }}
+          ${{ fromJSON(github.repository == 'BeakyLabs/pyewit' && github.ref == 'refs/heads/develop/0.3.0' && github.event.repository.fork == false && ((github.event_name == 'push' && github.event.deleted == false) || (github.event_name == 'workflow_dispatch' && inputs.cold_amd64 == true)) && '["amd64","arm64"]' || '["amd64"]') }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -41,7 +41,7 @@ jobs:
         if: github.event_name != 'schedule'
         env:
           NATIVE_ARCH: ${{ matrix.arch }}
-          PYEWIT_IMAGE_OUTPUT: ${{ github.event_name == 'push' && github.repository == 'BeakyLabs/pyewit' && github.ref == 'refs/heads/develop/0.3.0' && github.event.repository.fork == false && github.event.deleted == false && format('{0}/native', runner.temp) || '' }}
+          PYEWIT_IMAGE_OUTPUT: ${{ github.repository == 'BeakyLabs/pyewit' && github.ref == 'refs/heads/develop/0.3.0' && github.event.repository.fork == false && ((github.event_name == 'push' && github.event.deleted == false) || (github.event_name == 'workflow_dispatch' && inputs.cold_amd64 == true)) && format('{0}/native', runner.temp) || '' }}
           BEFORE: ${{ github.event.before || github.event.pull_request.base.sha }}
         run: |
           case "$BEFORE" in
@@ -52,8 +52,9 @@ jobs:
       - name: Test development setup and local Git hooks
         if: github.event_name != 'schedule'
         run: python3 -B tests/environment.py
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name == 'push' && github.repository == 'BeakyLabs/pyewit' && github.ref == 'refs/heads/develop/0.3.0' && github.event.repository.fork == false && github.event.deleted == false
+      - name: Save tested native images
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.repository == 'BeakyLabs/pyewit' && github.ref == 'refs/heads/develop/0.3.0' && github.event.repository.fork == false && ((github.event_name == 'push' && github.event.deleted == false) || (github.event_name == 'workflow_dispatch' && inputs.cold_amd64 == true))
         with:
           name: native-${{ github.run_attempt }}-${{ matrix.arch }}
           path: ${{ runner.temp }}/native/
@@ -113,35 +114,16 @@ jobs:
             "$GITHUB_EVENT_NAME" "$COLD_REASON" "$GITHUB_SHA" "$(uname -m)" "$(id -u)" "$RESULT" \
             | tee -a "$GITHUB_STEP_SUMMARY"
 
-  publish-development:
+  native-ready:
+    name: native-ready (${{ needs.select-cold.outputs.run }})
     needs: [verify, select-cold, cold-setup-amd64]
     if: >-
-      !cancelled() && github.event_name == 'push' && github.repository == 'BeakyLabs/pyewit' && github.ref == 'refs/heads/develop/0.3.0' && github.event.repository.fork == false && github.event.deleted == false &&
+      !cancelled() && github.repository == 'BeakyLabs/pyewit' && github.ref == 'refs/heads/develop/0.3.0' && github.event.repository.fork == false && ((github.event_name == 'push' && github.event.deleted == false) || (github.event_name == 'workflow_dispatch' && inputs.cold_amd64 == true)) &&
       needs.verify.result == 'success' && needs.select-cold.result == 'success' &&
       ((needs.select-cold.outputs.run == 'true' && needs.cold-setup-amd64.result == 'success') ||
        (needs.select-cold.outputs.run == 'false' && needs.cold-setup-amd64.result == 'skipped'))
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    concurrency:
-      group: pyewit-ghcr-development
-      cancel-in-progress: false
-    permissions:
-      contents: read
-      packages: write
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: native-${{ github.run_attempt }}-amd64
-          path: ${{ runner.temp }}/verified/amd64
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: native-${{ github.run_attempt }}-arm64
-          path: ${{ runner.temp }}/verified/arm64
-      - name: Verify the complete set and promote development images
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: python3 -B -m scripts.distribution publish "$RUNNER_TEMP/verified" | tee -a "$GITHUB_STEP_SUMMARY"
-        shell: bash
+      - name: Record complete verification
+        run: echo "Native checks complete for $GITHUB_SHA attempt $GITHUB_RUN_ATTEMPT" >> "$GITHUB_STEP_SUMMARY"

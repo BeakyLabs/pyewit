@@ -126,12 +126,12 @@ class Identity(unittest.TestCase):
             json.loads(Path("web/package.json").read_text())["name"], "@pyewit/web"
         )
         workflow = Path(".github/workflows/quality.yml").read_text()
-        predicate = (
-            "github.event_name == 'push' && github.repository == 'BeakyLabs/pyewit' && "
-            "github.ref == 'refs/heads/develop/0.3.0' && github.event.repository.fork == false "
-            "&& github.event.deleted == false"
-        )
-        self.assertEqual(workflow.count(predicate), 4)
+        self.assertNotIn("packages:", workflow)
+        self.assertNotIn("publish-development", workflow)
+        self.assertEqual(workflow.count("github.repository == 'BeakyLabs/pyewit'"), 4)
+        self.assertEqual(workflow.count("github.ref == 'refs/heads/develop/0.3.0'"), 4)
+        self.assertEqual(workflow.count("github.event.repository.fork == false"), 4)
+        self.assertEqual(workflow.count("github.event.deleted == false"), 4)
         sha = "a" * 64
         with patch.object(
             registry, "request", return_value=(200, {}, b'{"token":"fixture"}')
