@@ -24,7 +24,7 @@ const save = async (page: Page) => {
   await expect(dialog(page)).toBeHidden();
 };
 async function shot(page: Page, name: string) {
-  if (process.env.FORGIA_COVERAGE) return;
+  if (process.env.PYEWIT_COVERAGE) return;
   await page.evaluate(() => document.fonts.ready);
   await page.screenshot({
     path: join("../reports/screens", name + ".png"),
@@ -84,7 +84,7 @@ for (const [width, height] of [
         });
       await context.addCookies(
         Object.entries(entries).flatMap(([name, value]) =>
-          ["forgia-", "forgia-lab-"].map((prefix) => ({
+          ["pyewit-", "pyewit-lab-"].map((prefix) => ({
             name: prefix + name,
             value: encodeURIComponent(value),
             url: product,
@@ -92,6 +92,15 @@ for (const [width, height] of [
         ),
       );
       await page.goto(product);
+      await expect(page).toHaveTitle("Pyewit");
+      const logo = page.getByRole("link", {
+        name:
+          lang === "it"
+            ? "Pyewit — Vai alla panoramica"
+            : "Pyewit — Go to overview",
+        exact: true,
+      });
+      await expect(logo).toHaveText("Pyewit");
       await expect(page.locator("body")).toHaveCSS("font-size", body + "px");
       await expect(page.locator("html")).toHaveAttribute("lang", lang);
       await expect(page.locator("aside")).toHaveCount(0);
@@ -131,10 +140,10 @@ async function expectDraft(page: Page, mode: keyof typeof defaults) {
   await expect(dialog(page).locator('[aria-pressed="true"]')).toHaveCount(1);
   await expect(
     page.getByLabel("Anteprima del tema", { exact: true }),
-  ).toHaveCSS("--forgia-sidebar", colors.sidebar);
+  ).toHaveCSS("--pyewit-sidebar", colors.sidebar);
   await expect(
     page.getByLabel("Anteprima delle dimensioni", { exact: true }),
-  ).toHaveCSS("--forgia-bg", colors.background);
+  ).toHaveCSS("--pyewit-bg", colors.background);
   for (const [index, color] of code.split(",").entries())
     await expect(page.locator("input[type=color]").nth(index)).toHaveValue(
       color,
@@ -152,7 +161,7 @@ for (const mode of ["light", "dark"] as const) {
       await open(page);
       await expectDraft(page, mode);
       await expect(root).toHaveCSS(
-        "--forgia-sidebar",
+        "--pyewit-sidebar",
         defaultThemes[mode].sidebar,
       );
       await expect(page.locator(".ds-shell")).toHaveAttribute(
@@ -188,7 +197,7 @@ for (const mode of ["light", "dark"] as const) {
       await expect(root).toHaveAttribute("data-palette", "custom");
       await expect(root).toHaveClass(/dark/);
       await expect(root).toHaveCSS(
-        "--forgia-bg",
+        "--pyewit-bg",
         defaultThemes.dark.background,
       );
       await open(page);
@@ -200,7 +209,7 @@ for (const mode of ["light", "dark"] as const) {
       await page.reload();
       await expect(root).toHaveAttribute("data-palette", "mint");
       await expect(root).toHaveCSS(
-        "--forgia-sidebar",
+        "--pyewit-sidebar",
         defaultThemes[mode].sidebar,
       );
       await open(page);
@@ -238,14 +247,14 @@ test("effective theme code can be applied immediately after copying on mobile", 
   await open(page);
   await button(page, "Copia codice del tema").click();
   await expect(
-    page.locator(".forgia-notification").getByText("Copiato"),
+    page.locator(".pyewit-notification").getByText("Copiato"),
   ).toBeVisible();
   await field(page, "Codice del tema").fill(
     encodeTheme(defaultThemes.dark).toUpperCase(),
   );
   await button(page, "Applica codice").click();
   await expectDraft(page, "dark");
-  await expect(page.locator(".forgia-notification")).toBeVisible();
+  await expect(page.locator(".pyewit-notification")).toBeVisible();
 });
 
 async function tabPixels(tab: Locator) {
@@ -357,7 +366,7 @@ test("draft, preset, custom, import and reset", async ({ page, context }) => {
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-density", "large");
   await expect(page.locator("html")).toHaveCSS(
-    "--forgia-bg",
+    "--pyewit-bg",
     custom.background,
   );
   await open(page);
@@ -376,11 +385,11 @@ test("validated first frame and malformed preferences", async ({
 }) => {
   await context.addCookies(
     Object.entries({
-      "forgia-lab-density": "wide",
-      "forgia-lab-language": "%ZZ",
-      "forgia-lab-palette": "custom",
-      "forgia-lab-sidebar": "none",
-      "forgia-lab-custom-theme": "%7B%7D",
+      "pyewit-lab-density": "wide",
+      "pyewit-lab-language": "%ZZ",
+      "pyewit-lab-palette": "custom",
+      "pyewit-lab-sidebar": "none",
+      "pyewit-lab-custom-theme": "%7B%7D",
     }).map(([name, value]) => ({ name, value, url: product })),
   );
   await page.addInitScript(() => {
@@ -485,7 +494,7 @@ test("batch confirmation and busy guard", async ({ page }) => {
   await expect(dialog(page)).toBeVisible();
   await expect(button(page, "Annulla")).toBeDisabled();
   await expect(dialog(page)).toBeHidden();
-  await expect(page.locator(".forgia-notification")).toContainText(
+  await expect(page.locator(".pyewit-notification")).toContainText(
     "Operazione completata",
   );
 });
@@ -494,7 +503,7 @@ test("transient notices and switching context", async ({ page, context }) => {
   await button(page, "Notifiche").click();
   const issue = button(page, "Simula errore");
   for (let i = 0; i < 4; i++) await issue.click();
-  const toasts = page.locator(".forgia-notification-error");
+  const toasts = page.locator(".pyewit-notification-error");
   await expect(toasts).toHaveCount(3);
   await expect(issue).toBeFocused();
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
@@ -512,7 +521,7 @@ test("transient notices and switching context", async ({ page, context }) => {
 test("browser rejects persistence and clipboard", async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(document, "cookie", {
-      get: () => "forgia-lab-appearance=invalid",
+      get: () => "pyewit-lab-appearance=invalid",
       set: () => {
         throw Error("blocked");
       },
@@ -525,12 +534,12 @@ test("browser rejects persistence and clipboard", async ({ page }) => {
   await open(page);
   await button(page, "Copia codice del tema").click();
   await expect(
-    page.locator(".forgia-notification").getByText("Copia non disponibile."),
+    page.locator(".pyewit-notification").getByText("Copia non disponibile."),
   ).toBeVisible();
   await button(page, "Salva tema").click();
   await expect(
     page
-      .locator(".forgia-notification")
+      .locator(".pyewit-notification")
       .getByText("Impossibile salvare le preferenze."),
   ).toBeVisible();
   await expect(dialog(page)).toBeVisible();
@@ -539,7 +548,7 @@ test("browser rejects persistence and clipboard", async ({ page }) => {
   await button(page, "Simula errore").click();
   await button(page, "Copia").last().click();
   await expect(
-    page.locator(".forgia-notification").getByText("Copia non disponibile."),
+    page.locator(".pyewit-notification").getByText("Copia non disponibile."),
   ).toBeVisible();
   await expect(dialog(page)).toBeHidden();
 });
@@ -797,7 +806,7 @@ test("invalid or animated content, size, abort and recovery", async ({
     await file.setInputFiles(invalid);
     await expect(
       page
-        .locator(".forgia-notification")
+        .locator(".pyewit-notification")
         .getByText("Usa PNG, JPEG o WebP fino a 2 MB.")
         .first(),
     ).toBeVisible();
@@ -875,7 +884,7 @@ test("busy clipboard, language before validation, URL idempotence", async ({
   await open(page);
   await button(page, "Copia codice del tema").dblclick();
   await expect(
-    page.locator(".forgia-notification").getByText("Copiato"),
+    page.locator(".pyewit-notification").getByText("Copiato"),
   ).toBeVisible();
   await page.keyboard.press("Escape");
   const historyLength = await page.evaluate(() => {
@@ -908,7 +917,7 @@ test("recover after conversion failure and retain form on retry", async ({
   await button(page, "Salva").click();
   await expect(
     page
-      .locator(".forgia-notification")
+      .locator(".pyewit-notification")
       .getByText("Immagine non disponibile.")
       .first(),
   ).toBeVisible();
@@ -961,7 +970,7 @@ for (const operation of ["encode", "decode", "reject"] as const) {
         await page.evaluate(() => window.finishImage());
         await expect.poll(() => events).toContain("settled");
         await expect(page.locator("canvas")).toHaveCount(0);
-        await expect(page.locator(".forgia-notification")).toHaveCount(0);
+        await expect(page.locator(".pyewit-notification")).toHaveCount(0);
         await expect(field(page, "Nome")).toHaveValue("");
         await expect(save).toBeEnabled();
       });
@@ -1012,7 +1021,7 @@ test("duplicate notice, hover pause and separate lifetimes", async ({
   await page.goto("/");
   await button(page, "Notifiche").click();
   await button(page, "Operazione completata").dblclick();
-  const messages = page.locator(".forgia-notification");
+  const messages = page.locator(".pyewit-notification");
   await expect(messages).toHaveCount(1);
   await messages.hover();
   await page.clock.fastForward(8000);
@@ -1053,7 +1062,7 @@ test("copy full error and retry from table independently of notices", async ({
   await button(page, "Notifiche").click();
   const issue = button(page, "Simula errore");
   await issue.click();
-  const message = page.locator(".forgia-notification-error").first();
+  const message = page.locator(".pyewit-notification-error").first();
   const details = await message.locator("[data-slot=description]").innerText();
   expect(details.length).toBeGreaterThan(300);
   await button(page, "Copia").click();
@@ -1065,7 +1074,7 @@ test("copy full error and retry from table independently of notices", async ({
   await button(page, "Elenco").click();
   await button(page, "Altre azioni").click();
   await page.getByRole("menuitem", { name: "Simula errore" }).click();
-  await expect(page.locator(".forgia-notification-error")).toHaveCount(3);
+  await expect(page.locator(".pyewit-notification-error")).toHaveCount(3);
   await button(page, "Riprova").click();
   await expect(page.getByText("Studio 01")).toBeVisible();
 });

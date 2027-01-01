@@ -7,7 +7,7 @@ import json
 import re
 from urllib.parse import unquote, urlsplit
 
-REPO = "FucinaLabs/forgIA"
+REPO = "BeakyLabs/pyewit"
 BRANCH = "develop/0.3.0"
 INDEX = "application/vnd.oci.image.index.v1+json"
 MANIFEST = "application/vnd.oci.image.manifest.v1+json"
@@ -20,7 +20,7 @@ def digest(data):
 
 def request(host, auth, method, path, statuses, data=None, media=None):
     connection = http.client.HTTPSConnection(host, timeout=90)
-    headers = {"User-Agent": "forgia-quality", "Authorization": auth}
+    headers = {"User-Agent": "pyewit-quality", "Authorization": auth}
     if media:
         headers["Content-Type"] = media
     if "/manifests/" in path.partition("?")[0]:
@@ -127,7 +127,7 @@ def verify_blob(headers, key, size):
 
 class Registry:
     def __init__(self, image, actor, token, check):
-        name = "fucinalabs/" + image
+        name = "beakylabs/" + image
         self.root = "/v2/" + name + "/"
         self.check = check
         auth = base64.b64encode(f"{actor}:{token}".encode()).decode()

@@ -17,7 +17,7 @@ export const localeOptions = [
   { label: "Italiano", value: "it" },
   { label: "English", value: "en" },
 ];
-const cookiePrefix = import.meta.env.MODE === "lab" ? "forgia-lab-" : "forgia-";
+const cookiePrefix = import.meta.env.MODE === "lab" ? "pyewit-lab-" : "pyewit-";
 function read(name: string) {
   const key = cookiePrefix + name + "=";
   const part = document.cookie.split("; ").find((item) => item.startsWith(key));
@@ -151,7 +151,7 @@ function localizedSchema(schema: ZodType) {
   return {
     "~standard": {
       version: 1 as const,
-      vendor: "forgia",
+      vendor: "pyewit",
       validate(value: unknown) {
         const result = schema.safeParse(value);
         return result.success

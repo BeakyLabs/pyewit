@@ -1,36 +1,36 @@
 services:
   runner:
-    image: ${FORGIA_IMAGE_PREFIX:-ghcr.io/fucinalabs}/forgia-runner:${FORGIA_VERSION:-0.3.0}
+    image: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}/pyewit-runner:${PYEWIT_VERSION:-0.3.0}
     pull_policy: always
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     environment:
-      FORGIA_POSTGRES_PASSWORD: masked
-      FORGIA_IMAGE_PREFIX: ${FORGIA_IMAGE_PREFIX:-ghcr.io/fucinalabs}
-      FORGIA_VERSION: ${FORGIA_VERSION:-0.3.0}
-      FORGIA_RUNNER_DATA: ${FORGIA_RUNNER_DATA:-/var/lib/forgia/runner}
+      PYEWIT_POSTGRES_PASSWORD: masked
+      PYEWIT_IMAGE_PREFIX: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}
+      PYEWIT_VERSION: ${PYEWIT_VERSION:-0.3.0}
+      PYEWIT_RUNNER_DATA: ${PYEWIT_RUNNER_DATA:-/var/lib/pyewit/runner}
     volumes:
       - type: volume
-        source: runnerdata
-        target: ${FORGIA_RUNNER_DATA:-/var/lib/forgia/runner}
+        source: pyewitrunnerdata
+        target: ${PYEWIT_RUNNER_DATA:-/var/lib/pyewit/runner}
   sandboxmanager:
-    image: ${FORGIA_IMAGE_PREFIX:-ghcr.io/fucinalabs}/forgia-sandbox-manager:${FORGIA_VERSION:-0.3.0}
+    image: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}/pyewit-sandbox-manager:${PYEWIT_VERSION:-0.3.0}
     pull_policy: always
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     environment:
-      FORGIA_POSTGRES_PASSWORD: masked
-      FORGIA_IMAGE_PREFIX: ${FORGIA_IMAGE_PREFIX:-ghcr.io/fucinalabs}
-      FORGIA_VERSION: ${FORGIA_VERSION:-0.3.0}
-      FORGIA_SANDBOX_ROOT: ${FORGIA_SANDBOX_ROOT:-/var/lib/forgia/sandboxes}
+      PYEWIT_POSTGRES_PASSWORD: masked
+      PYEWIT_IMAGE_PREFIX: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}
+      PYEWIT_VERSION: ${PYEWIT_VERSION:-0.3.0}
+      PYEWIT_SANDBOX_ROOT: ${PYEWIT_SANDBOX_ROOT:-/var/lib/pyewit/sandboxes}
     volumes:
       - type: volume
-        source: sandboxmanagerdata
-        target: ${FORGIA_SANDBOX_ROOT:-/var/lib/forgia/sandboxes}
+        source: pyewitsandboxmanagerdata
+        target: ${PYEWIT_SANDBOX_ROOT:-/var/lib/pyewit/sandboxes}
 volumes:
-  runnerdata: {}
-  sandboxmanagerdata: {}
+  pyewitrunnerdata: {}
+  pyewitsandboxmanagerdata: {}

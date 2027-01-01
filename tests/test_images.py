@@ -27,9 +27,9 @@ class Images(unittest.TestCase):
             patch.dict(
                 os.environ,
                 {
-                    "FORGIA_IMAGE_PREFIX": "localhost/fixture",
-                    "FORGIA_VERSION": "0.3.0",
-                    "FORGIA_IMAGE_OUTPUT": "",
+                    "PYEWIT_IMAGE_PREFIX": "localhost/fixture",
+                    "PYEWIT_VERSION": "0.3.0",
+                    "PYEWIT_IMAGE_OUTPUT": "",
                 },
             )
         )
@@ -124,7 +124,7 @@ class Images(unittest.TestCase):
             patch.object(images, "command", run),
         ):
             if fail_on:
-                with self.assertRaisesRegex(SystemExit, "export forgia") as error:
+                with self.assertRaisesRegex(SystemExit, "export pyewit") as error:
                     images.run(True, self.root)
                 self.assertNotIn("private-value", str(error.exception))
             else:
@@ -162,10 +162,10 @@ class Images(unittest.TestCase):
         ):
             tested = dist.checked_images(SHA)
             dist.pack(Path("2"), SHA)
-            fixture(Path("2"), "arm64", "forgia", content=b"other")
+            fixture(Path("2"), "arm64", "pyewit", content=b"other")
             with self.assertRaisesRegex(RuntimeError, "unexpected image ID"):
                 dist.pack(Path("2"), SHA)
-            ids["forgia"] = dist.digest(b"replacement")
+            ids["pyewit"] = dist.digest(b"replacement")
             with self.assertRaisesRegex(RuntimeError, "changed during preflight"):
                 dist.checked_images(SHA)
         for image, record in tested.items():
@@ -186,10 +186,10 @@ class Images(unittest.TestCase):
 
     def test_layer_content_or_parent_timestamp_changes(self):
         def read(**kwargs):
-            path = fixture(self.root, "arm64", "forgia", **kwargs)
+            path = fixture(self.root, "arm64", "pyewit", **kwargs)
             record = {}
-            dist.native(path, SHA, "arm64", "forgia", epoch=100, evidence=record)
-            return {"inputs": {}, "images": {"forgia": record}}
+            dist.native(path, SHA, "arm64", "pyewit", epoch=100, evidence=record)
+            return {"inputs": {}, "images": {"pyewit": record}}
 
         original = read()
         for changed in (read(content=b"other"), read(mtime=2)):

@@ -1,6 +1,6 @@
 services:
   platform:
-    image: ${FORGIA_IMAGE_PREFIX:-ghcr.io/fucinalabs}/forgia:${FORGIA_VERSION:-0.3.0}
+    image: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}/pyewit:${PYEWIT_VERSION:-0.3.0}
     pull_policy: always
     restart: unless-stopped
     read_only: true
@@ -8,32 +8,32 @@ services:
     security_opt: ["no-new-privileges:true"]
     command: [serve]
     healthcheck:
-      test: ["CMD", "/forgia", "health"]
+      test: ["CMD", "/pyewit", "health"]
       interval: 5s
       timeout: 3s
       retries: 12
     environment:
-      FORGIA_POSTGRES_PASSWORD: masked
-      FORGIA_IMAGE_PREFIX: ${FORGIA_IMAGE_PREFIX:-ghcr.io/fucinalabs}
-      FORGIA_VERSION: ${FORGIA_VERSION:-0.3.0}
-      FORGIA_KEY_DIR: /run/keys
-      FORGIA_DB_ADDRESS: forgia-db-internal:5432
-      FORGIA_DB_TLS: disable
-      FORGIA_DB_PASSWORD_FILE: /run/db/password
+      PYEWIT_POSTGRES_PASSWORD: masked
+      PYEWIT_IMAGE_PREFIX: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}
+      PYEWIT_VERSION: ${PYEWIT_VERSION:-0.3.0}
+      PYEWIT_KEY_DIR: /run/keys
+      PYEWIT_DB_ADDRESS: pyewit-db-internal:5432
+      PYEWIT_DB_TLS: disable
+      PYEWIT_DB_PASSWORD_FILE: /run/db/password
     group_add: ["999"]
     volumes:
-      - ${FORGIA_KEY_DIR:-forgiakeys}:/run/keys:ro
-      - ${FORGIA_APP_CREDENTIAL_DIR:-appauth}:/run/db:ro
+      - ${PYEWIT_KEY_DIR:-pyewitkeys}:/run/keys:ro
+      - ${PYEWIT_APP_CREDENTIAL_DIR:-pyewitappauth}:/run/db:ro
     networks:
       default: {}
       database: {}
       proxy:
-        aliases: ["${FORGIA_PROXY_NETWORK:?set FORGIA_PROXY_NETWORK per installation}-platform"]
+        aliases: ["${PYEWIT_PROXY_NETWORK:?set PYEWIT_PROXY_NETWORK per installation}-platform"]
     depends_on:
-      forgia-migrator:
+      pyewit-migrator:
         condition: service_completed_successfully
-  forgia-migrator:
-    image: ${FORGIA_IMAGE_PREFIX:-ghcr.io/fucinalabs}/forgia:${FORGIA_VERSION:-0.3.0}
+  pyewit-migrator:
+    image: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}/pyewit:${PYEWIT_VERSION:-0.3.0}
     pull_policy: always
     restart: "no"
     read_only: true
@@ -41,27 +41,27 @@ services:
     security_opt: ["no-new-privileges:true"]
     command: [migrate]
     environment:
-      FORGIA_POSTGRES_PASSWORD: masked
-      FORGIA_IMAGE_PREFIX: ${FORGIA_IMAGE_PREFIX:-ghcr.io/fucinalabs}
-      FORGIA_VERSION: ${FORGIA_VERSION:-0.3.0}
-      FORGIA_KEY_DIR: /run/keys
-      FORGIA_MASTER_ROTATE_FROM: ${FORGIA_MASTER_ROTATE_FROM:-}
-      FORGIA_DB_ADDRESS: forgia-db-internal:5432
-      FORGIA_DB_TLS: disable
-      FORGIA_DB_PASSWORD_FILE: /run/db/password
+      PYEWIT_POSTGRES_PASSWORD: masked
+      PYEWIT_IMAGE_PREFIX: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}
+      PYEWIT_VERSION: ${PYEWIT_VERSION:-0.3.0}
+      PYEWIT_KEY_DIR: /run/keys
+      PYEWIT_MASTER_ROTATE_FROM: ${PYEWIT_MASTER_ROTATE_FROM:-}
+      PYEWIT_DB_ADDRESS: pyewit-db-internal:5432
+      PYEWIT_DB_TLS: disable
+      PYEWIT_DB_PASSWORD_FILE: /run/db/password
     group_add: ["999"]
     volumes:
-      - ${FORGIA_KEY_DIR:-forgiakeys}:/run/keys:rw
-      - ${FORGIA_MIGRATOR_CREDENTIAL_DIR:-migratorauth}:/run/db:ro
+      - ${PYEWIT_KEY_DIR:-pyewitkeys}:/run/keys:rw
+      - ${PYEWIT_MIGRATOR_CREDENTIAL_DIR:-pyewitmigratorauth}:/run/db:ro
     networks: [database]
     depends_on:
       postgres:
         condition: service_healthy
   postgres:
-    image: ${FORGIA_POSTGRES_IMAGE:-postgres:17-bookworm}
+    image: ${PYEWIT_POSTGRES_IMAGE:-postgres:17-bookworm}
     networks:
       database:
-        aliases: [forgia-db-internal]
+        aliases: [pyewit-db-internal]
     restart: unless-stopped
     cap_drop: [ALL]
     cap_add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER]
@@ -72,9 +72,10 @@ services:
       - |
         # Prepare only the three dedicated roots, before dropping privileges.
         set -eu
+        trap 'echo "Pyewit database storage incomplete or incompatible. Preserve it and check the dedicated volumes." >&2' EXIT
         cd /var/lib/postgresql/data
-        app=/run/forgia-app
-        migrator=/run/forgia-migrator
+        app=/run/pyewit-app
+        migrator=/run/pyewit-migrator
         check() {
           test ! -L "$$1"
           test "$$(stat -c '%u:%g:%a' "$$1")" = "999:999:$$2"
@@ -94,16 +95,27 @@ services:
           cat > /docker-entrypoint-initdb.d/01-bootstrap.sql <<'END_FILE'
         -- Once per fresh, dedicated PostgreSQL cluster. Run as the database administrator.
         BEGIN;
-        REVOKE ALL ON DATABASE forgia FROM PUBLIC;
+        DO $$bootstrap$$
+        BEGIN
+         IF current_database() <> 'pyewit'
+            OR EXISTS (SELECT FROM pg_namespace WHERE nspname NOT LIKE 'pg\_%'
+                       AND nspname NOT IN ('information_schema','public'))
+            OR EXISTS (SELECT FROM pg_class WHERE relnamespace='public'::regnamespace)
+            OR EXISTS (SELECT FROM pg_proc WHERE pronamespace='public'::regnamespace) THEN
+           RAISE EXCEPTION 'Pyewit requires an empty dedicated database for bootstrap';
+         END IF;
+        END
+        $$bootstrap$$;
+        REVOKE ALL ON DATABASE pyewit FROM PUBLIC;
         REVOKE ALL ON SCHEMA public FROM PUBLIC;
-        CREATE ROLE forgia_migrator LOGIN NOINHERIT CREATEROLE;
-        CREATE ROLE forgia_app LOGIN NOINHERIT;
-        CREATE ROLE forgia_provision LOGIN NOINHERIT;
-        CREATE ROLE forgia_scheduler LOGIN NOINHERIT;
-        GRANT CONNECT, CREATE ON DATABASE forgia TO forgia_migrator;
-        GRANT CONNECT ON DATABASE forgia TO forgia_app, forgia_provision, forgia_scheduler;
-        GRANT CONNECT ON DATABASE forgia TO forgia_migrator WITH GRANT OPTION;
-        ALTER DEFAULT PRIVILEGES FOR ROLE forgia_migrator REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
+        CREATE ROLE pyewit_migrator LOGIN NOINHERIT CREATEROLE;
+        CREATE ROLE pyewit_app LOGIN NOINHERIT;
+        CREATE ROLE pyewit_provision LOGIN NOINHERIT;
+        CREATE ROLE pyewit_scheduler LOGIN NOINHERIT;
+        GRANT CONNECT, CREATE ON DATABASE pyewit TO pyewit_migrator;
+        GRANT CONNECT ON DATABASE pyewit TO pyewit_app, pyewit_provision, pyewit_scheduler;
+        GRANT CONNECT ON DATABASE pyewit TO pyewit_migrator WITH GRANT OPTION;
+        ALTER DEFAULT PRIVILEGES FOR ROLE pyewit_migrator REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
         COMMIT;
         END_FILE
           cat > /docker-entrypoint-initdb.d/02-credentials.sh <<'END_FILE'
@@ -113,25 +125,29 @@ services:
           set -eu
           umask 027
           for account in migrator app; do
-            directory="/run/forgia-$$account"
+            directory="/run/pyewit-$$account"
             # Keep generated secrets out of argv, client output and statement text.
             psql --no-psqlrc --username "$$POSTGRES_USER" --dbname "$$POSTGRES_DB" -v ON_ERROR_STOP=1 -Atq > "$$directory/password" <<SQL
         BEGIN;
         CREATE TEMP TABLE initial_secret AS SELECT gen_random_uuid()::text AS value;
         DO \$$\$$
         BEGIN
-          EXECUTE format('ALTER ROLE forgia_$$account PASSWORD %L', (SELECT value FROM initial_secret));
+          EXECUTE format('ALTER ROLE pyewit_$$account PASSWORD %L', (SELECT value FROM initial_secret));
         END
         \$$\$$;
         SELECT value FROM initial_secret;
         COMMIT;
         SQL
           done
+          # Only a completed first initialization may open this cluster on restart.
+          umask 077
+          set -C
+          echo pyewit-v1 > "$$PGDATA/pyewit-storage"
         )
         END_FILE
         else
           check . 700
-          # Older official root entrypoints created PGDATA as 999:0, still owner-only.
+          # PostgreSQL may use group 0 on owner-only PGDATA.
           test -d cluster && test ! -L cluster || exit 1
           case "$$(stat -c '%u:%g:%a' cluster)" in
             999:999:700|999:0:700) ;;
@@ -139,8 +155,12 @@ services:
           esac
           test -f cluster/PG_VERSION && test ! -L cluster/PG_VERSION || exit 1
           test "$$(cat cluster/PG_VERSION)" = 17
+          check cluster/pyewit-storage 600
+          test -f cluster/pyewit-storage
+          test "$$(stat -c '%h:%s' cluster/pyewit-storage)" = 1:10
+          test "$$(cat cluster/pyewit-storage)" = pyewit-v1
           for role in app migrator; do
-            dir="/run/forgia-$$role"
+            dir="/run/pyewit-$$role"
             if [ -e "$$role" ]; then test "$$role" -ef "$$dir"; fi
             check "$$dir" 750
             check "$$dir/password" 640
@@ -149,30 +169,31 @@ services:
           done
         fi
         # A manager may also attach a project-wide network. Never listen there.
-        exec gosu postgres docker-entrypoint.sh postgres -c listen_addresses=127.0.0.1,forgia-db-internal
+        trap - EXIT
+        exec gosu postgres docker-entrypoint.sh postgres -c listen_addresses=127.0.0.1,pyewit-db-internal
     environment:
-      POSTGRES_DB: forgia
-      FORGIA_POSTGRES_PASSWORD: masked
-      FORGIA_POSTGRES_IMAGE: ${FORGIA_POSTGRES_IMAGE:-postgres:17-bookworm}
-      POSTGRES_PASSWORD: ${FORGIA_POSTGRES_PASSWORD:?set FORGIA_POSTGRES_PASSWORD for local PostgreSQL}
+      POSTGRES_DB: pyewit
+      PYEWIT_POSTGRES_PASSWORD: masked
+      PYEWIT_POSTGRES_IMAGE: ${PYEWIT_POSTGRES_IMAGE:-postgres:17-bookworm}
+      POSTGRES_PASSWORD: ${PYEWIT_POSTGRES_PASSWORD:?set PYEWIT_POSTGRES_PASSWORD for local PostgreSQL}
       PGDATA: /var/lib/postgresql/data/cluster
     volumes:
-      - ${FORGIA_POSTGRES_DIR:-postgresdata}:/var/lib/postgresql/data
-      - ${FORGIA_APP_CREDENTIAL_DIR:-appauth}:/run/forgia-app
-      - ${FORGIA_MIGRATOR_CREDENTIAL_DIR:-migratorauth}:/run/forgia-migrator
+      - ${PYEWIT_POSTGRES_DIR:-pyewitpostgresdata}:/var/lib/postgresql/data
+      - ${PYEWIT_APP_CREDENTIAL_DIR:-pyewitappauth}:/run/pyewit-app
+      - ${PYEWIT_MIGRATOR_CREDENTIAL_DIR:-pyewitmigratorauth}:/run/pyewit-migrator
     healthcheck:
-      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "forgia"]
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "pyewit"]
       interval: 2s
       timeout: 3s
       retries: 30
 volumes:
-  forgiakeys: {}
-  postgresdata: {}
-  appauth: {}
-  migratorauth: {}
+  pyewitkeys: {}
+  pyewitpostgresdata: {}
+  pyewitappauth: {}
+  pyewitmigratorauth: {}
 networks:
   database:
     internal: true
   proxy:
-    name: ${FORGIA_PROXY_NETWORK:?set FORGIA_PROXY_NETWORK per installation}
-    external: ${FORGIA_PROXY_EXTERNAL:-false}
+    name: ${PYEWIT_PROXY_NETWORK:?set PYEWIT_PROXY_NETWORK per installation}
+    external: ${PYEWIT_PROXY_EXTERNAL:-false}

@@ -3,8 +3,8 @@ package main
 import (
 	"os"
 
-	"github.com/FucinaLabs/forgIA/internal/gateway"
-	"github.com/FucinaLabs/forgIA/internal/shared"
+	"github.com/BeakyLabs/pyewit/internal/gateway"
+	"github.com/BeakyLabs/pyewit/internal/shared"
 )
 
 func main() {

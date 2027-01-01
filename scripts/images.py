@@ -22,10 +22,10 @@ WORKER = (
 )
 EXPORTER = "type=docker,oci-mediatypes=true,compression=gzip,rewrite-timestamp=true"
 ROLES = {
-    "platform": ("forgia", "run/keys"),
-    "gateway": ("forgia-gateway", "var/lib/forgia/gateway"),
-    "runner": ("forgia-runner", "var/lib/forgia/runner"),
-    "sandboxmanager": ("forgia-sandbox-manager", "var/lib/forgia/sandboxes"),
+    "platform": ("pyewit", "run/keys"),
+    "gateway": ("pyewit-gateway", "var/lib/pyewit/gateway"),
+    "runner": ("pyewit-runner", "var/lib/pyewit/runner"),
+    "sandboxmanager": ("pyewit-sandbox-manager", "var/lib/pyewit/sandboxes"),
 }
 
 
@@ -58,7 +58,7 @@ def environment(info):
 
 @contextmanager
 def builder(info):
-    name = "forgia-" + secrets.token_hex(12)
+    name = "pyewit-" + secrets.token_hex(12)
     command(
         "docker",
         "buildx",
@@ -155,7 +155,7 @@ def build(name, folder, report, save):
     epoch = report["epoch"]
     sha = report["revision"]
     arch = report["environment"]["architecture"]
-    version = env["FORGIA_VERSION"]
+    version = env["PYEWIT_VERSION"]
     save("compile")
     command("scripts/build.sh")
     save("inputs")
@@ -167,7 +167,7 @@ def build(name, folder, report, save):
         }
     for role, (image, _) in ROLES.items():
         record = report["images"][image]
-        tag = env["FORGIA_IMAGE_PREFIX"] + "/" + image + ":" + version
+        tag = env["PYEWIT_IMAGE_PREFIX"] + "/" + image + ":" + version
         record["target"] = digest(tag.encode())
         archive = folder / (image + ".tar")
         save("export " + image)
@@ -241,8 +241,8 @@ def run(double, work):
             for n, report in enumerate(series, 1):
                 save("prepare")
                 folder = work / str(n)
-                if double and n == 2 and os.environ.get("FORGIA_IMAGE_OUTPUT"):
-                    folder = Path(os.environ["FORGIA_IMAGE_OUTPUT"])
+                if double and n == 2 and os.environ.get("PYEWIT_IMAGE_OUTPUT"):
+                    folder = Path(os.environ["PYEWIT_IMAGE_OUTPUT"])
                 folder.mkdir(mode=0o700, parents=True, exist_ok=False)
                 build(name, folder, report, save)
                 if n == 1 and double:

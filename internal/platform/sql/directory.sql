@@ -1,11 +1,11 @@
-SELECT 1 FROM forgia.installation WHERE compatible
+SELECT 1 FROM pyewit.installation WHERE compatible
  AND global_version=cardinality($1::text[])
- AND (SELECT min(version)=1 AND max(version)=count(*) FROM forgia.history)
- AND (SELECT array_agg(checksum ORDER BY version) FROM forgia.history)=$1
+ AND (SELECT min(version)=1 AND max(version)=count(*) FROM pyewit.history)
+ AND (SELECT array_agg(checksum ORDER BY version) FROM pyewit.history)=$1
  AND tenant_version=$2
  AND NOT EXISTS (
-  SELECT FROM forgia.directory d
-  LEFT JOIN pg_roles r ON r.rolname='forgia_'||id
+  SELECT FROM pyewit.directory d
+  LEFT JOIN pg_roles r ON r.rolname='pyewit_'||id
   LEFT JOIN pg_namespace n ON n.nspname='org_'||id
   WHERE isolating OR CASE WHEN state='ready' THEN
    suspended OR envelope IS NULL OR NOT r.rolcanlogin OR r.oid IS NULL OR n.oid IS NULL OR NOT has_schema_privilege(r.oid,n.oid,'USAGE')
@@ -17,5 +17,5 @@ SELECT 1 FROM forgia.installation WHERE compatible
  )
  AND NOT EXISTS (
   SELECT FROM pg_namespace n WHERE nspname LIKE 'org\_%'
-  AND NOT EXISTS (SELECT FROM forgia.directory WHERE nspname='org_'||id)
+  AND NOT EXISTS (SELECT FROM pyewit.directory WHERE nspname='org_'||id)
  )

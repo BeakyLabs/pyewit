@@ -1,6 +1,6 @@
 services:
   platform:
-    image: ${FORGIA_IMAGE_PREFIX:-ghcr.io/fucinalabs}/forgia:${FORGIA_VERSION:-0.3.0}
+    image: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}/pyewit:${PYEWIT_VERSION:-0.3.0}
     pull_policy: always
     restart: unless-stopped
     read_only: true
@@ -8,32 +8,32 @@ services:
     security_opt: ["no-new-privileges:true"]
     command: [serve]
     healthcheck:
-      test: ["CMD", "/forgia", "health"]
+      test: ["CMD", "/pyewit", "health"]
       interval: 5s
       timeout: 3s
       retries: 12
     environment:
-      FORGIA_MIGRATOR_PASSWORD: masked
-      FORGIA_APP_PASSWORD: masked
-      FORGIA_IMAGE_PREFIX: ${FORGIA_IMAGE_PREFIX:-ghcr.io/fucinalabs}
-      FORGIA_VERSION: ${FORGIA_VERSION:-0.3.0}
-      FORGIA_KEY_DIR: /run/keys
-      FORGIA_DB_ADDRESS: ${FORGIA_DB_ADDRESS:?set FORGIA_DB_ADDRESS to host:port}
-      FORGIA_DB_PASSWORD: ${FORGIA_APP_PASSWORD:?set FORGIA_APP_PASSWORD}
-      FORGIA_DB_TLS: ${FORGIA_DB_TLS:-verify-full}
-      FORGIA_DB_CA: /run/db/ca.pem
+      PYEWIT_MIGRATOR_PASSWORD: masked
+      PYEWIT_APP_PASSWORD: masked
+      PYEWIT_IMAGE_PREFIX: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}
+      PYEWIT_VERSION: ${PYEWIT_VERSION:-0.3.0}
+      PYEWIT_KEY_DIR: /run/keys
+      PYEWIT_DB_ADDRESS: ${PYEWIT_DB_ADDRESS:?set PYEWIT_DB_ADDRESS to host:port}
+      PYEWIT_DB_PASSWORD: ${PYEWIT_APP_PASSWORD:?set PYEWIT_APP_PASSWORD}
+      PYEWIT_DB_TLS: ${PYEWIT_DB_TLS:-verify-full}
+      PYEWIT_DB_CA: /run/db/ca.pem
     volumes:
-      - ${FORGIA_KEY_DIR:-forgiakeys}:/run/keys:ro
-      - ${FORGIA_DB_CA_FILE:-/etc/ssl/certs/ca-certificates.crt}:/run/db/ca.pem:ro
+      - ${PYEWIT_KEY_DIR:-pyewitkeys}:/run/keys:ro
+      - ${PYEWIT_DB_CA_FILE:-/etc/ssl/certs/ca-certificates.crt}:/run/db/ca.pem:ro
     networks:
       default: {}
       proxy:
-        aliases: ["${FORGIA_PROXY_NETWORK:?set FORGIA_PROXY_NETWORK per installation}-platform"]
+        aliases: ["${PYEWIT_PROXY_NETWORK:?set PYEWIT_PROXY_NETWORK per installation}-platform"]
     depends_on:
-      forgia-migrator:
+      pyewit-migrator:
         condition: service_completed_successfully
-  forgia-migrator:
-    image: ${FORGIA_IMAGE_PREFIX:-ghcr.io/fucinalabs}/forgia:${FORGIA_VERSION:-0.3.0}
+  pyewit-migrator:
+    image: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}/pyewit:${PYEWIT_VERSION:-0.3.0}
     pull_policy: always
     restart: "no"
     read_only: true
@@ -41,22 +41,22 @@ services:
     security_opt: ["no-new-privileges:true"]
     command: [migrate]
     environment:
-      FORGIA_MIGRATOR_PASSWORD: masked
-      FORGIA_APP_PASSWORD: masked
-      FORGIA_IMAGE_PREFIX: ${FORGIA_IMAGE_PREFIX:-ghcr.io/fucinalabs}
-      FORGIA_VERSION: ${FORGIA_VERSION:-0.3.0}
-      FORGIA_KEY_DIR: /run/keys
-      FORGIA_MASTER_ROTATE_FROM: ${FORGIA_MASTER_ROTATE_FROM:-}
-      FORGIA_DB_ADDRESS: ${FORGIA_DB_ADDRESS:?set FORGIA_DB_ADDRESS to host:port}
-      FORGIA_DB_PASSWORD: ${FORGIA_MIGRATOR_PASSWORD:?set FORGIA_MIGRATOR_PASSWORD}
-      FORGIA_DB_TLS: ${FORGIA_DB_TLS:-verify-full}
-      FORGIA_DB_CA: /run/db/ca.pem
+      PYEWIT_MIGRATOR_PASSWORD: masked
+      PYEWIT_APP_PASSWORD: masked
+      PYEWIT_IMAGE_PREFIX: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}
+      PYEWIT_VERSION: ${PYEWIT_VERSION:-0.3.0}
+      PYEWIT_KEY_DIR: /run/keys
+      PYEWIT_MASTER_ROTATE_FROM: ${PYEWIT_MASTER_ROTATE_FROM:-}
+      PYEWIT_DB_ADDRESS: ${PYEWIT_DB_ADDRESS:?set PYEWIT_DB_ADDRESS to host:port}
+      PYEWIT_DB_PASSWORD: ${PYEWIT_MIGRATOR_PASSWORD:?set PYEWIT_MIGRATOR_PASSWORD}
+      PYEWIT_DB_TLS: ${PYEWIT_DB_TLS:-verify-full}
+      PYEWIT_DB_CA: /run/db/ca.pem
     volumes:
-      - ${FORGIA_KEY_DIR:-forgiakeys}:/run/keys:rw
-      - ${FORGIA_DB_CA_FILE:-/etc/ssl/certs/ca-certificates.crt}:/run/db/ca.pem:ro
+      - ${PYEWIT_KEY_DIR:-pyewitkeys}:/run/keys:rw
+      - ${PYEWIT_DB_CA_FILE:-/etc/ssl/certs/ca-certificates.crt}:/run/db/ca.pem:ro
 volumes:
-  forgiakeys: {}
+  pyewitkeys: {}
 networks:
   proxy:
-    name: ${FORGIA_PROXY_NETWORK:?set FORGIA_PROXY_NETWORK per installation}
-    external: ${FORGIA_PROXY_EXTERNAL:-false}
+    name: ${PYEWIT_PROXY_NETWORK:?set PYEWIT_PROXY_NETWORK per installation}
+    external: ${PYEWIT_PROXY_EXTERNAL:-false}

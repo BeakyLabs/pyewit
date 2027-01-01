@@ -5,7 +5,7 @@ BEGIN;
 SET LOCAL statement_timeout='5s';
 DO $drain$
 DECLARE
- account name := 'forgia_%d';
+ account name := 'pyewit_%d';
  worker integer;
 BEGIN
  LOOP
@@ -22,7 +22,7 @@ BEGIN
  END IF;
  IF EXISTS (SELECT FROM pg_stat_activity WHERE usename=account) THEN
    PERFORM pg_sleep(0.05);
-   EXECUTE format('GRANT %%I TO forgia_migrator WITH INHERIT TRUE, SET FALSE',account);
+   EXECUTE format('GRANT %%I TO pyewit_migrator WITH INHERIT TRUE, SET FALSE',account);
    PERFORM pg_stat_clear_snapshot();
    FOR worker IN SELECT pid FROM pg_stat_activity WHERE usename=account LOOP
      IF NOT pg_terminate_backend(worker,1500) THEN
@@ -36,13 +36,13 @@ ROLLBACK;
 
 -- A new transaction and fresh snapshots. Never decide the outcome of 2PC.
 DO $confirm$
-DECLARE account name := 'forgia_%[1]d';
+DECLARE account name := 'pyewit_%[1]d';
 BEGIN
  IF EXISTS (SELECT FROM pg_stat_activity WHERE usename=account)
     OR EXISTS (SELECT FROM pg_prepared_xacts WHERE owner=account)
     OR EXISTS (SELECT FROM pg_roles WHERE rolname=account AND rolcanlogin)
  THEN RAISE EXCEPTION 'isolation uncertain'; END IF;
- UPDATE forgia.organizations SET isolating=false WHERE id=%[1]d AND isolating;
+ UPDATE pyewit.organizations SET isolating=false WHERE id=%[1]d AND isolating;
  IF NOT FOUND THEN RAISE EXCEPTION 'missing fence'; END IF;
 END
 $confirm$;

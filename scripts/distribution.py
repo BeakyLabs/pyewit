@@ -14,7 +14,7 @@ from pathlib import Path
 
 from scripts.registry import BRANCH, INDEX, MANIFEST, REPO, Registry, current, digest
 
-IMAGES = ("forgia-gateway", "forgia-runner", "forgia-sandbox-manager", "forgia")
+IMAGES = ("pyewit-gateway", "pyewit-runner", "pyewit-sandbox-manager", "pyewit")
 ARCHES = ("amd64", "arm64")
 OCI = "application/vnd.oci.image."
 
@@ -120,7 +120,7 @@ def native(
         )
         require(
             cfg["User"] == "65532:65532"
-            and cfg["Entrypoint"] == ["/forgia"]
+            and cfg["Entrypoint"] == ["/pyewit"]
             and cfg["Cmd"] == ["serve"],
             "wrong runtime",
         )
@@ -196,7 +196,7 @@ def snapshot():
                 "inspect",
                 "--format",
                 "{{.Id}}",
-                os.environ["FORGIA_IMAGE_PREFIX"] + "/" + image + ":0.3.0",
+                os.environ["PYEWIT_IMAGE_PREFIX"] + "/" + image + ":0.3.0",
             ],
             text=True,
         ).strip()

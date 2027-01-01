@@ -51,12 +51,12 @@ def broken_tools(repo, run, prefix):
     saved.replace(ruff)
     receipt.write_bytes(original)
     probe = repo / "marker.txt"
-    probe.write_text("FORGIA_TEST_MARKER_" + "Z" * 24 + "\n")
+    probe.write_text("PYEWIT_TEST_MARKER_" + "Z" * 24 + "\n")
     run("git", "add", probe.name)
     run("git", "commit", "-m", "must fail", failure="leaks found")
     findings = json.loads((repo / "reports/gitleaks-staged.json").read_text())
     require(
-        [hit["RuleID"] for hit in findings] == ["forgia-test-sentinel"],
+        [hit["RuleID"] for hit in findings] == ["pyewit-test-sentinel"],
         "wrong detection",
     )
     run("git", "restore", "--staged", probe.name)
@@ -211,7 +211,7 @@ def verify(root, cold):
         digest = next(
             line.split()[-1] for line in assets if line.startswith(arch + " ")
         )
-        bad = home / ".cache/forgia/downloads" / arch / digest
+        bad = home / ".cache/pyewit/downloads" / arch / digest
         bad.parent.mkdir(parents=True)
         bad.write_bytes(b"damaged archive")
         run("scripts/setup.sh", failure="bad cached asset")

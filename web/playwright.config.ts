@@ -1,5 +1,5 @@
 import { defineConfig } from "@playwright/test";
-const coverage = Boolean(process.env.FORGIA_COVERAGE);
+const coverage = Boolean(process.env.PYEWIT_COVERAGE);
 export default defineConfig({
   testDir: "tests",
   use: {

@@ -12,7 +12,7 @@ const bin = (name) => resolve("node_modules/.bin", name);
 const root = resolve(process.argv[3] ?? "../reports/web");
 const load = (file) => JSON.parse(readFileSync(file, "utf8"));
 function measure(temp) {
-  const environment = { ...process.env, FORGIA_COVERAGE: temp };
+  const environment = { ...process.env, PYEWIT_COVERAGE: temp };
   const run = (name, args) =>
     execFileSync(bin(name), args, { stdio: "inherit", env: environment });
   for (const mode of ["lab", "production"])
@@ -43,7 +43,7 @@ function verify() {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (!process.argv.includes("--verify")) {
     mkdirSync(root, { recursive: true });
-    const temp = mkdtempSync(join(tmpdir(), "forgia-web-"));
+    const temp = mkdtempSync(join(tmpdir(), "pyewit-web-"));
     try {
       measure(temp);
     } finally {

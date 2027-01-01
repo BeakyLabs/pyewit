@@ -38,7 +38,7 @@ def sql(container, statement):
         "-U",
         "postgres",
         "-d",
-        "forgia",
+        "pyewit",
         "-v",
         "ON_ERROR_STOP=1",
         data=statement,
@@ -49,7 +49,7 @@ def clean_env():
     return {
         k: v
         for k, v in os.environ.items()
-        if not k.startswith(("COMPOSE_", "FORGIA_", "POSTGRES_", "PG"))
+        if not k.startswith(("COMPOSE_", "PYEWIT_", "POSTGRES_", "PG"))
     }
 
 
@@ -72,13 +72,13 @@ def reclaim(directory):
 
 @contextlib.contextmanager
 def database(external):
-    project = "forgiapg" + secrets.token_hex(8)
+    project = "pyewitpg" + secrets.token_hex(8)
     password = secrets.token_hex(24)
     with tempfile.TemporaryDirectory() as work:
         env = clean_env() | {
-            "FORGIA_POSTGRES_PASSWORD": password,
-            "FORGIA_POSTGRES_DIR": work,
-            "FORGIA_PROXY_NETWORK": project + "-proxy",
+            "PYEWIT_POSTGRES_PASSWORD": password,
+            "PYEWIT_POSTGRES_DIR": work,
+            "PYEWIT_PROXY_NETWORK": project + "-proxy",
         }
         base = (
             "compose",
@@ -104,7 +104,7 @@ def database(external):
                     "-e",
                     "POSTGRES_PASSWORD",
                     "-e",
-                    "POSTGRES_DB=forgia",
+                    "POSTGRES_DB=pyewit",
                     IMAGE,
                     "postgres",
                     "-c",
@@ -126,31 +126,43 @@ def database(external):
                             "-U",
                             "postgres",
                             "-d",
-                            "forgia",
+                            "pyewit",
                         )
                         break
                     except subprocess.CalledProcessError:
                         time.sleep(0.25)
             else:
                 raise RuntimeError("PostgreSQL failed to start")
-            settings = {"FORGIA_DB_TLS": "disable", "FORGIA_TEST_ADMIN": password}
+            settings = {"PYEWIT_DB_TLS": "disable", "PYEWIT_TEST_ADMIN": password}
             if external:
-                sql(db, Path("compose/bootstrap.sql").read_text())
+                bootstrap = Path("compose/bootstrap.sql").read_text()
+                sql(db, "CREATE TABLE public.foreign_state AS SELECT 17 AS value")
+                try:
+                    sql(db, bootstrap)
+                except subprocess.CalledProcessError as e:
+                    if "empty dedicated database" not in e.stderr:
+                        raise
+                else:
+                    raise RuntimeError("foreign database initialized")
+                if sql(db, "SELECT value FROM public.foreign_state") != "17":
+                    raise RuntimeError("foreign data changed")
+                sql(db, "DROP TABLE public.foreign_state")
+                sql(db, bootstrap)
                 for role in ["app", "migrator"]:
                     secret = secrets.token_hex(24)
-                    sql(db, f"ALTER ROLE forgia_{role} PASSWORD '{secret}'")
-                    settings[f"FORGIA_{role.upper()}_PASSWORD"] = secret
+                    sql(db, f"ALTER ROLE pyewit_{role} PASSWORD '{secret}'")
+                    settings[f"PYEWIT_{role.upper()}_PASSWORD"] = secret
             else:
                 for role in ["app", "migrator"]:
-                    settings[f"FORGIA_{role.upper()}_PASSWORD"] = docker(
-                        "exec", db, "cat", f"/run/forgia-{role}/password"
+                    settings[f"PYEWIT_{role.upper()}_PASSWORD"] = docker(
+                        "exec", db, "cat", f"/run/pyewit-{role}/password"
                     )
             for role in ["provision", "scheduler"]:
                 secret = secrets.token_hex(24)
-                sql(db, f"ALTER ROLE forgia_{role} PASSWORD '{secret}'")
-                settings[f"FORGIA_{role.upper()}_PASSWORD"] = secret
+                sql(db, f"ALTER ROLE pyewit_{role} PASSWORD '{secret}'")
+                settings[f"PYEWIT_{role.upper()}_PASSWORD"] = secret
             (net,) = inspect(db)["NetworkSettings"]["Networks"].values()
-            settings["FORGIA_DB_ADDRESS"] = net["IPAddress"] + ":5432"
+            settings["PYEWIT_DB_ADDRESS"] = net["IPAddress"] + ":5432"
             if not external:
                 sql(db, "ALTER SYSTEM SET max_prepared_transactions=8")
                 docker("restart", db)
@@ -164,7 +176,7 @@ def database(external):
             else:
                 raise RuntimeError("2PC fixture unavailable")
             with tempfile.TemporaryDirectory() as keys:
-                yield db, settings | {"FORGIA_KEY_DIR": keys}
+                yield db, settings | {"PYEWIT_KEY_DIR": keys}
         finally:
             if external:
                 try:
@@ -204,11 +216,11 @@ def test_cluster(binary, env, work, exe, args, scenario):
         if instrumented:
             from compose import external_tls
 
-            tls = external_tls(db, work, settings["FORGIA_DB_ADDRESS"].split(":")[0])
+            tls = external_tls(db, work, settings["PYEWIT_DB_ADDRESS"].split(":")[0])
             settings.update(
-                FORGIA_DB_TLS="verify-full", FORGIA_DB_CA=tls["FORGIA_DB_CA_FILE"]
+                PYEWIT_DB_TLS="verify-full", PYEWIT_DB_CA=tls["PYEWIT_DB_CA_FILE"]
             )
-        settings["FORGIA_TEST_SERVER"] = str(binary)
+        settings["PYEWIT_TEST_SERVER"] = str(binary)
         upgrade = (
             ["-test.v", "-test.run=^TestUpgrade$", f"-scenario={scenario}"]
             if scenario
@@ -221,7 +233,7 @@ def test_cluster(binary, env, work, exe, args, scenario):
             check=False,
         )
         dump = docker(
-            "exec", db, "pg_dump", "-U", "postgres", "-d", "forgia", "--schema=forgia"
+            "exec", db, "pg_dump", "-U", "postgres", "-d", "pyewit", "--schema=pyewit"
         )
         log = subprocess.run(
             ["docker", "logs", db],
@@ -230,7 +242,7 @@ def test_cluster(binary, env, work, exe, args, scenario):
             check=True,
         )
         audit = dump.encode() + log.stdout + result.stdout + result.stderr
-        for key in Path(settings["FORGIA_KEY_DIR"]).glob("*.key"):
+        for key in Path(settings["PYEWIT_KEY_DIR"]).glob("*.key"):
             material = key.read_bytes()
             if material in audit or material.hex().encode() in audit:
                 raise RuntimeError("key exposure")
@@ -248,7 +260,7 @@ def test_cluster(binary, env, work, exe, args, scenario):
             raise RuntimeError("upgrade test did not run")
         if scenario == "previews":
             if b"back up the new version" in audit or any(
-                Path(settings["FORGIA_KEY_DIR"]).iterdir()
+                Path(settings["PYEWIT_KEY_DIR"]).iterdir()
             ):
                 raise RuntimeError("unexpected key initialization")
             return
@@ -257,16 +269,16 @@ def test_cluster(binary, env, work, exe, args, scenario):
         if scenario:
             return
         base = env | {
-            "FORGIA_KEY_DIR": settings["FORGIA_KEY_DIR"],
-            "FORGIA_DB_ADDRESS": settings["FORGIA_DB_ADDRESS"],
-            "FORGIA_DB_TLS": settings["FORGIA_DB_TLS"],
-            "FORGIA_DB_CA": settings.get("FORGIA_DB_CA", ""),
+            "PYEWIT_KEY_DIR": settings["PYEWIT_KEY_DIR"],
+            "PYEWIT_DB_ADDRESS": settings["PYEWIT_DB_ADDRESS"],
+            "PYEWIT_DB_TLS": settings["PYEWIT_DB_TLS"],
+            "PYEWIT_DB_CA": settings.get("PYEWIT_DB_CA", ""),
         }
-        app = base | {"FORGIA_DB_PASSWORD": settings["FORGIA_APP_PASSWORD"]}
+        app = base | {"PYEWIT_DB_PASSWORD": settings["PYEWIT_APP_PASSWORD"]}
         reject(binary, ["migrate"], app, "database")
         path = work / "login"
-        path.write_text(settings["FORGIA_MIGRATOR_PASSWORD"])
-        migrate = base | {"FORGIA_DB_PASSWORD_FILE": str(path)}
+        path.write_text(settings["PYEWIT_MIGRATOR_PASSWORD"])
+        migrate = base | {"PYEWIT_DB_PASSWORD_FILE": str(path)}
         subprocess.run([binary, "migrate"], env=migrate, check=True)
         sql(db, "CREATE DATABASE recovery")
         docker(
@@ -285,23 +297,23 @@ def test_cluster(binary, env, work, exe, args, scenario):
         )
         subprocess.run(
             [binary, "migrate"],
-            env=migrate | {"FORGIA_MASTER_ROTATE_FROM": "2"},
+            env=migrate | {"PYEWIT_MASTER_ROTATE_FROM": "2"},
             check=True,
         )
         subprocess.run(
             [exe, "-postgres", *args, "-test.run=^TestRestored$"],
-            env=env | settings | {"FORGIA_TEST_RESTORE": "yes"},
+            env=env | settings | {"PYEWIT_TEST_RESTORE": "yes"},
             check=True,
         )
         reject(
             binary,
             ["serve"],
-            app | {"FORGIA_WEB_ADDRESS": "invalid"},
-            "FORGIA_WEB_ADDRESS",
+            app | {"PYEWIT_WEB_ADDRESS": "invalid"},
+            "PYEWIT_WEB_ADDRESS",
         )
-        reject(binary, ["serve"], app, "FORGIA_WEB_ADDRESS")
-        lifecycle(binary, "platform", app | {"FORGIA_WEB_ADDRESS": "127.0.0.1:0"})
-        sql(db, "GRANT USAGE ON SCHEMA org_2 TO forgia_1")
+        reject(binary, ["serve"], app, "PYEWIT_WEB_ADDRESS")
+        lifecycle(binary, "platform", app | {"PYEWIT_WEB_ADDRESS": "127.0.0.1:0"})
+        sql(db, "GRANT USAGE ON SCHEMA org_2 TO pyewit_1")
         reject(binary, ["migrate"], migrate, "database")
         reject(binary, ["serve"], app, "database")
 

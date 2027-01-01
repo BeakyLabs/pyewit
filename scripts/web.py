@@ -81,7 +81,7 @@ def prepare(install):
     arch, expected = PINS[platform.machine()]
     parent = (
         Path.home().resolve()
-        / ".local/share/forgia"
+        / ".local/share/pyewit"
         / f"web-{arch}-{VERSION}-{expected}"
     )
     if parent.resolve().is_relative_to(Path.cwd()) or ":" in str(parent):

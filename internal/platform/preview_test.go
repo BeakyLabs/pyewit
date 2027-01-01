@@ -16,24 +16,26 @@ var previews embed.FS
 func (l *lab) previewScript(name string) string {
 	data, err := previews.ReadFile("testdata/preview/" + name + ".sql")
 	must(l.t, err)
-	return string(data)
+	// Keep the archived SQL byte-identical. Only the disposable negative fixture
+	// uses the names of the isolated database created for this test.
+	return strings.ReplaceAll(string(data), "forgia", "pyewit")
 }
 
 // Reconstruct only the old test boundary. The original owner created the
 // login and retained a reusable plaintext value in the directory.
 func (l *lab) seedLogin(scripts []string) {
-	run(l.t, l.admin, `SET ROLE forgia_migrator;
+	run(l.t, l.admin, `SET ROLE pyewit_migrator;
  DO $old$
  DECLARE pw text:='obsolete-'||gen_random_uuid();
  BEGIN
- EXECUTE format('CREATE ROLE forgia_1 LOGIN NOINHERIT PASSWORD %L',pw);
- UPDATE forgia.organizations SET state='ready',secret=pw WHERE id=1;
+ EXECUTE format('CREATE ROLE pyewit_1 LOGIN NOINHERIT PASSWORD %L',pw);
+ UPDATE pyewit.organizations SET state='ready',secret=pw WHERE id=1;
  END $old$;
- GRANT CONNECT ON DATABASE forgia TO forgia_1;
+ GRANT CONNECT ON DATABASE pyewit TO pyewit_1;
  CREATE TABLE org_1.history(version int PRIMARY KEY,checksum text NOT NULL);
- GRANT USAGE ON SCHEMA org_1 TO forgia_1;`+batch("org_1", scripts)+`
- GRANT SELECT ON identity TO forgia_1;
- UPDATE forgia.installation SET compatible=true;
+ GRANT USAGE ON SCHEMA org_1 TO pyewit_1;`+batch("org_1", scripts)+`
+ GRANT SELECT ON identity TO pyewit_1;
+ UPDATE pyewit.installation SET compatible=true;
  RESET ROLE`)
 }
 
@@ -42,9 +44,9 @@ func (l *lab) seedLogin(scripts []string) {
 func (l *lab) snapshot() map[string]string {
 	t := l.t
 	state := map[string]string{}
-	const namespaces = "(SELECT oid FROM pg_namespace WHERE nspname='forgia' OR nspname LIKE 'org\\_%')"
+	const namespaces = "(SELECT oid FROM pg_namespace WHERE nspname='pyewit' OR nspname LIKE 'org\\_%')"
 	for _, table := range []string{
-		"forgia.history", "forgia.installation", "forgia.organizations", "org_1.history", "org_1.identity",
+		"pyewit.history", "pyewit.installation", "pyewit.organizations", "org_1.history", "org_1.identity",
 		"pg_authid", "pg_auth_members", "pg_namespace", "pg_database",
 		"pg_class WHERE relnamespace IN " + namespaces,
 		"pg_attribute WHERE attrelid IN (SELECT oid FROM pg_class WHERE relnamespace IN " + namespaces + ")",
@@ -54,7 +56,7 @@ func (l *lab) snapshot() map[string]string {
 		must(t, l.admin.QueryRow("SELECT encode(sha256(convert_to(coalesce(jsonb_agg(to_jsonb(x) ORDER BY row_id)::text,''),'UTF8')),'hex') FROM (SELECT ctid AS row_id, xmin AS revision, * FROM "+table+") x").Scan(&sum))
 		state[table] = sum
 	}
-	dir := os.Getenv("FORGIA_KEY_DIR")
+	dir := os.Getenv("PYEWIT_KEY_DIR")
 	entries, err := os.ReadDir(dir)
 	must(t, err)
 	for _, file := range entries {
@@ -95,28 +97,28 @@ func alteredScript(scripts []string) []string {
 func (l *lab) previewsRejected() {
 	t := l.t
 	// With no global namespace, a leftover organization is not a blank installation.
-	run(t, l.admin, "SET ROLE forgia_migrator; CREATE SCHEMA org_1; RESET ROLE")
+	run(t, l.admin, "SET ROLE pyewit_migrator; CREATE SCHEMA org_1; RESET ROLE")
 	if l.migrate(globalScripts, organizationScripts) != errSchema {
 		t.Fatal("orphan installation accepted")
 	}
-	expect(t, l.admin, "SELECT count(*) FROM pg_namespace WHERE nspname='forgia'", 0)
+	expect(t, l.admin, "SELECT count(*) FROM pg_namespace WHERE nspname='pyewit'", 0)
 	old := []string{}
 	for _, name := range []string{"001_global", "002_directory", "003_fence", "004_credentials", "005_holds"} {
 		old = append(old, l.previewScript(name))
 	}
-	run(t, l.admin, `SET ROLE forgia_migrator;
- CREATE SCHEMA forgia;
- CREATE TABLE forgia.history(version int PRIMARY KEY, checksum text NOT NULL);`+batch("forgia", old[:1])+"RESET ROLE")
-	run(t, l.provision, "INSERT INTO forgia.organizations(id) VALUES(1)")
+	run(t, l.admin, `SET ROLE pyewit_migrator;
+ CREATE SCHEMA pyewit;
+ CREATE TABLE pyewit.history(version int PRIMARY KEY, checksum text NOT NULL);`+batch("pyewit", old[:1])+"RESET ROLE")
+	run(t, l.provision, "INSERT INTO pyewit.organizations(id) VALUES(1)")
 	l.seedLogin([]string{l.previewScript("001_organization"), l.previewScript("002_organization")})
-	run(t, l.admin, "REVOKE USAGE ON SCHEMA org_1 FROM forgia_1")
+	run(t, l.admin, "REVOKE USAGE ON SCHEMA org_1 FROM pyewit_1")
 	for version := 1; version <= len(old); version++ {
 		// Reconstruct successive historical checkpoints in the fixture only.
 		// At 005 the preceding run has already committed 004.
-		sqlText := strings.Replace(batch("forgia", old[:version]), "$migrate$ BEGIN", "$migrate$ DECLARE legacy_holds bigint[]; legacy_resume bigint[]; BEGIN", 1)
+		sqlText := strings.Replace(batch("pyewit", old[:version]), "$migrate$ BEGIN", "$migrate$ DECLARE legacy_holds bigint[]; legacy_resume bigint[]; BEGIN", 1)
 		sqlText = strings.Replace(sqlText, old[3], l.previewScript("before_credentials")+old[3], 1)
-		run(t, l.admin, "SET ROLE forgia_migrator;"+sqlText+"RESET ROLE")
-		expect(t, l.admin, "SELECT count(*) FROM forgia.history", version)
+		run(t, l.admin, "SET ROLE pyewit_migrator;"+sqlText+"RESET ROLE")
+		expect(t, l.admin, "SELECT count(*) FROM pyewit.history", version)
 		denied(t, check(l.app))
 		l.unchanged(globalScripts, organizationScripts)
 	}

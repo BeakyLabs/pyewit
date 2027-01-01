@@ -57,7 +57,7 @@ def exercise(repo, remote, home):
     capture(linked, ["scripts/setup.sh"], env=env, case="environment")
     capture(
         linked,
-        ["/bin/sh", "-ec", ". ./scripts/env.sh; forgia_env quick; scripts/build.sh"],
+        ["/bin/sh", "-ec", ". ./scripts/env.sh; pyewit_env quick; scripts/build.sh"],
         env=env,
         case="environment",
     )

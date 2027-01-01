@@ -46,7 +46,7 @@ def stage(repo, n):
 
 def prepare(client):
     source = Path.cwd()
-    parent = Path.home() / ".cache/forgia"
+    parent = Path.home() / ".cache/pyewit"
     parent.mkdir(parents=True, exist_ok=True)
     root = Path(tempfile.mkdtemp(prefix="editor-", dir=parent)).resolve()
     remote = root / "remote.git"
@@ -190,7 +190,7 @@ def cleanup(repo, state):
     root = repo.parent
     remote = destination(repo)
     require(
-        root.parent == (Path.home() / ".cache/forgia").resolve()
+        root.parent == (Path.home() / ".cache/pyewit").resolve()
         and root.name.startswith("editor-")
         and repo.name == "workspace"
         and repo.resolve() == repo
@@ -279,7 +279,7 @@ def simulate():
 def watch():
     repo = Path.cwd()
     require(
-        repo.parent.parent == (Path.home() / ".cache/forgia").resolve()
+        repo.parent.parent == (Path.home() / ".cache/pyewit").resolve()
         and re.fullmatch("editor-[a-z0-9_]{8}", repo.parent.name),
         "not an editor test",
     )

@@ -17,13 +17,13 @@ from diagnostics import capture
 class Diagnostics(unittest.TestCase):
     def test_persistence_and_redaction(self):
         token = secrets.token_hex(18)
-        marker = "FORGIA_TEST_MARKER_" + "Z" * 24
+        marker = "PYEWIT_TEST_MARKER_" + "Z" * 24
         with tempfile.TemporaryDirectory() as output, chdir(output):
             with tempfile.TemporaryDirectory() as tree:
                 root = Path(tree)
                 script = root / "quality.sh"
                 script.write_text(
-                    '#!/bin/sh\necho "$1 $HOME"\necho "no leaks found"\necho "forgia-stage=lint" >&2\n'
+                    '#!/bin/sh\necho "$1 $HOME"\necho "no leaks found"\necho "pyewit-stage=lint" >&2\n'
                     'echo "parallel golangci-lint is running" >&2\n'
                     + "echo "
                     + marker

@@ -27,7 +27,7 @@ from storage import (
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts import images
 
-MIGRATOR = "forgia-migrator"
+MIGRATOR = "pyewit-migrator"
 PACKAGES = {
     "full": {MIGRATOR, "platform", "postgres", "gateway", "runner", "sandboxmanager"},
     "platform": {MIGRATOR, "platform", "postgres"},
@@ -37,11 +37,11 @@ PACKAGES = {
     "node": {"gateway", "runner", "sandboxmanager"},
 }
 IMAGES = {
-    MIGRATOR: "forgia",
-    "platform": "forgia",
-    "gateway": "forgia-gateway",
-    "runner": "forgia-runner",
-    "sandboxmanager": "forgia-sandbox-manager",
+    MIGRATOR: "pyewit",
+    "platform": "pyewit",
+    "gateway": "pyewit-gateway",
+    "runner": "pyewit-runner",
+    "sandboxmanager": "pyewit-sandbox-manager",
 }
 
 
@@ -81,7 +81,7 @@ def audit_network(state):
 
 
 def verify(package, directory, values, builds, external=None):
-    project = "forgiatest" + secrets.token_hex(7)
+    project = "pyewittest" + secrets.token_hex(7)
     proxy = project + "-proxy" if "platform" in PACKAGES[package] else None
     if proxy:
         values = values | {NAME: proxy}
@@ -96,7 +96,7 @@ def verify(package, directory, values, builds, external=None):
         )
         base.extend(["-f", str(overlay)])
     clean = {
-        k: v for k, v in os.environ.items() if not k.startswith(("COMPOSE_", "FORGIA_"))
+        k: v for k, v in os.environ.items() if not k.startswith(("COMPOSE_", "PYEWIT_"))
     }
     file = directory / ".env"
     file.write_text("".join(f"{key}={value}\n" for key, value in values.items()))
@@ -158,23 +158,23 @@ def verify(package, directory, values, builds, external=None):
     for name, service in services.items():
         if name != "postgres":
             require(
-                values.get("FORGIA_POSTGRES_PASSWORD", "unused-marker")
+                values.get("PYEWIT_POSTGRES_PASSWORD", "unused-marker")
                 not in json.dumps(service),
                 "password exposure",
             )
             if name != MIGRATOR:
                 require(
                     "migrator" not in json.dumps(service.get("volumes", []))
-                    and values.get("FORGIA_MIGRATOR_PASSWORD", "unused-marker")
+                    and values.get("PYEWIT_MIGRATOR_PASSWORD", "unused-marker")
                     not in json.dumps(service),
                     "migration credential exposure",
                 )
             expected = (
-                values["FORGIA_IMAGE_PREFIX"]
+                values["PYEWIT_IMAGE_PREFIX"]
                 + "/"
                 + IMAGES[name]
                 + ":"
-                + values["FORGIA_VERSION"]
+                + values["PYEWIT_VERSION"]
             )
             require(service["image"] == expected, "image mismatch")
     if "platform" in services:
@@ -194,7 +194,7 @@ def verify(package, directory, values, builds, external=None):
     def logins():
         return tuple(
             volume(project, store, "sha256sum password")
-            for store in ("appauth", "migratorauth")
+            for store in ("pyewitappauth", "pyewitmigratorauth")
         )
 
     try:
@@ -211,7 +211,7 @@ def verify(package, directory, values, builds, external=None):
                 "-d",
                 env_file=False,
                 settings=values
-                | {"FORGIA_MIGRATOR_PASSWORD": values["FORGIA_APP_PASSWORD"]},
+                | {"PYEWIT_MIGRATOR_PASSWORD": values["PYEWIT_APP_PASSWORD"]},
                 check=False,
             )
             require(
@@ -237,7 +237,7 @@ def verify(package, directory, values, builds, external=None):
                 isolated(project, base, clean | values, original)
             sql(
                 db,
-                "SET ROLE forgia_provision; INSERT INTO forgia.organizations(id) VALUES(1),(2); SELECT forgia.activate(1); SELECT forgia.activate(2)",
+                "SET ROLE pyewit_provision; INSERT INTO pyewit.organizations(id) VALUES(1),(2); SELECT pyewit.activate(1); SELECT pyewit.activate(2)",
             )
             compose("stop")
             compose("up", "-d", "--pull", "never")
@@ -274,7 +274,7 @@ def verify(package, directory, values, builds, external=None):
                 require(
                     sql(
                         current,
-                        "SELECT count(*) FROM forgia.organizations WHERE state='ready'",
+                        "SELECT count(*) FROM pyewit.organizations WHERE state='ready'",
                     )
                     == "2",
                     "lost data",
@@ -352,7 +352,7 @@ def external_tls(db, folder, ip=None):
     ca.write_text(docker("exec", db, "cat", "/tmp/server.crt") + "\n")
     ca.chmod(0o644)
     require(sql(db, "SHOW ssl") == "on", "TLS unavailable")
-    return {"FORGIA_DB_CA_FILE": str(ca), "FORGIA_DB_ADDRESS": name + ":5432"}
+    return {"PYEWIT_DB_CA_FILE": str(ca), "PYEWIT_DB_ADDRESS": name + ":5432"}
 
 
 def build_fixtures(builds, namespace, directory, sha):
@@ -381,10 +381,10 @@ def build_fixtures(builds, namespace, directory, sha):
 if __name__ == "__main__":
     check_migrations(Path("bin/platform").read_bytes())
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-    prefix = os.environ["FORGIA_IMAGE_PREFIX"]
-    version = os.environ["FORGIA_VERSION"]
-    isolated_prefix = "localhost/forgia-update-" + secrets.token_hex(8)
-    config = {"FORGIA_IMAGE_PREFIX": isolated_prefix, "FORGIA_VERSION": "develop"}
+    prefix = os.environ["PYEWIT_IMAGE_PREFIX"]
+    version = os.environ["PYEWIT_VERSION"]
+    isolated_prefix = "localhost/pyewit-update-" + secrets.token_hex(8)
+    config = {"PYEWIT_IMAGE_PREFIX": isolated_prefix, "PYEWIT_VERSION": "develop"}
     tested = json.loads(Path("reports/tested-ids.json").read_text())
     builds = {}
     try:
@@ -397,13 +397,13 @@ if __name__ == "__main__":
                     with database(True) as (db, settings):
                         env = {
                             k: settings[k]
-                            for k in ("FORGIA_APP_PASSWORD", "FORGIA_MIGRATOR_PASSWORD")
+                            for k in ("PYEWIT_APP_PASSWORD", "PYEWIT_MIGRATOR_PASSWORD")
                         }
                         env.update(external_tls(db, folder))
                         verify(variant, folder, config | env, builds, db)
                 else:
                     values = (
-                        {"FORGIA_POSTGRES_PASSWORD": secrets.token_hex(24)}
+                        {"PYEWIT_POSTGRES_PASSWORD": secrets.token_hex(24)}
                         if "postgres" in roles
                         else {}
                     )

@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 from scripts import registry
 
 CONTENT = b"synthetic blob"
-ROOT = "/v2/fucinalabs/forgia/"
+ROOT = "/v2/beakylabs/pyewit/"
 START = ROOT + "blobs/uploads/"
 KEY = registry.digest(CONTENT)
 BLOB = ROOT + "blobs/" + KEY
@@ -52,7 +52,7 @@ class Upload(unittest.TestCase):
             )
         )
         self.check = Mock()
-        self.client = registry.Registry("forgia", "synthetic", MARKER, self.check)
+        self.client = registry.Registry("pyewit", "synthetic", MARKER, self.check)
         self.requests.clear()
 
     def connect(self, connection):

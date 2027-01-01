@@ -46,7 +46,7 @@ def image(name, level):
         "Results": [
             {
                 "Type": "gobinary",
-                "Target": "forgia",
+                "Target": "pyewit",
                 "Vulnerabilities": [{"VulnerabilityID": "fixture", "Severity": level}],
             }
         ],

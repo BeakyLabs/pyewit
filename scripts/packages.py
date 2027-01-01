@@ -32,13 +32,16 @@ def packages():
         + back
     )
     yield "platform", platform
-    head, tail = platform.split("volumes:\n  forgiakeys:")
+    head, tail = platform.split("volumes:\n  pyewitkeys:")
     node = (ROOT / "node.yaml").read_text().removeprefix("services:\n")
     gateway, runner = node.split("  runner:\n")
     services, volumes = node.split("\nvolumes:\n")
-    yield "gateway", "services:\n" + gateway + "volumes:\n  gatewaydata: {}\n"
-    yield "runner", "services:\n  runner:\n" + runner.replace("  gatewaydata: {}\n", "")
-    yield "full", head + services + "\nvolumes:\n" + volumes + "  forgiakeys:" + tail
+    yield "gateway", "services:\n" + gateway + "volumes:\n  pyewitgatewaydata: {}\n"
+    yield (
+        "runner",
+        "services:\n  runner:\n" + runner.replace("  pyewitgatewaydata: {}\n", ""),
+    )
+    yield "full", head + services + "\nvolumes:\n" + volumes + "  pyewitkeys:" + tail
 
 
 if __name__ == "__main__":

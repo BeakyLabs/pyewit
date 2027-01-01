@@ -62,8 +62,8 @@ def layout():
     )
     home = Path.home().resolve()
     require(home.is_absolute() and ":" not in str(home), "invalid HOME for PATH")
-    root = home / ".local/share/forgia" / key
-    cache = home / ".cache/forgia"
+    root = home / ".local/share/pyewit" / key
+    cache = home / ".cache/pyewit"
     for path in (root, cache):
         require(
             not path.resolve().is_relative_to(Path.cwd()), f"{path} inside checkout"
@@ -241,5 +241,5 @@ if __name__ == "__main__":
         subprocess.CalledProcessError,
     ) as error:
         sys.exit(
-            f"ForgIA tools: {error}\nCheck prerequisites, move any damaged installation aside and run scripts/setup.sh."
+            f"Pyewit tools: {error}\nCheck prerequisites, move any damaged installation aside and run scripts/setup.sh."
         )

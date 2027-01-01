@@ -3,8 +3,8 @@ package main
 import (
 	"os"
 
-	"github.com/FucinaLabs/forgIA/internal/sandboxmanager"
-	"github.com/FucinaLabs/forgIA/internal/shared"
+	"github.com/BeakyLabs/pyewit/internal/sandboxmanager"
+	"github.com/BeakyLabs/pyewit/internal/shared"
 )
 
 func main() {

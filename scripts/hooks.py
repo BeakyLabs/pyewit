@@ -22,7 +22,7 @@ def config(*args):
 def guard(condition, detail):
     if not condition:
         raise SystemExit(
-            f"ForgIA hooks: {detail}. Check Git settings before retrying scripts/setup.sh."
+            f"Pyewit hooks: {detail}. Check Git settings before retrying scripts/setup.sh."
         )
 
 
@@ -46,7 +46,7 @@ def inspect():
 
     if worktree_config():
         guard(
-            not config("--worktree", "--get-all", "forgia.managedHooks"),
+            not config("--worktree", "--get-all", "pyewit.managedHooks"),
             "existing activation metadata preserved",
         )
     directory = Path(git("rev-parse", "--git-path", "hooks"))
@@ -74,7 +74,7 @@ def inspect():
 
 def remove():
     if not worktree_config() or config(
-        "--worktree", "--get", "forgia.managedHooks"
+        "--worktree", "--get", "pyewit.managedHooks"
     ) != ["true"]:
         print("No setup-owned hooks. Preserved existing configuration.")
         return
@@ -82,7 +82,7 @@ def remove():
         config("--worktree", "--get-all", "core.hooksPath") == [".githooks"],
         "hook path changed",
     )
-    for key in ("core.hooksPath", "forgia.managedHooks"):
+    for key in ("core.hooksPath", "pyewit.managedHooks"):
         git("config", "--worktree", "--unset", key)
     print(
         "Removed this worktree's activation. Kept shared tools and Git worktree support."
@@ -103,7 +103,7 @@ def main(action):
         if not worktree_config():
             git("config", "--local", "extensions.worktreeConfig", "true")
         git("config", "--worktree", "core.hooksPath", ".githooks")
-        git("config", "--worktree", "forgia.managedHooks", "true")
+        git("config", "--worktree", "pyewit.managedHooks", "true")
         active = inspect()
     guard(active, "hooks are inactive")
     print("Active hooks: .githooks/pre-commit and .githooks/pre-push")

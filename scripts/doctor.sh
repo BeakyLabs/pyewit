@@ -1,8 +1,8 @@
 #!/bin/sh
 set -eu
 . ./scripts/env.sh
-forgia_env check
-forgia_web_env
+pyewit_env check
+pyewit_web_env
 go mod verify
 go list -deps ./... >/dev/null
 python3 -I scripts/hooks.py check

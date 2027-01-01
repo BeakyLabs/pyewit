@@ -1,10 +1,10 @@
 DO $prepare$
 DECLARE
  target bigint := %d;
- account name := 'forgia_' || target;
- entry forgia.organizations;
+ account name := 'pyewit_' || target;
+ entry pyewit.organizations;
 BEGIN
- SELECT * INTO STRICT entry FROM forgia.organizations WHERE id=target FOR UPDATE;
+ SELECT * INTO STRICT entry FROM pyewit.organizations WHERE id=target FOR UPDATE;
  IF entry.isolating OR entry.suspended OR entry.sealed IS NULL OR entry.reissue THEN
    RAISE EXCEPTION 'login unavailable';
  END IF;

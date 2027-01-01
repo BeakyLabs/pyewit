@@ -16,7 +16,7 @@ def require(ok, message):
 def volume(project, name, script, user="0:0"):
     source = f"{project}_{name}"
     require(
-        project.startswith("forgiatest")
+        project.startswith("pyewittest")
         and inspect(source)["Labels"]["com.docker.compose.project"] == project,
         "foreign fixture",
     )
@@ -40,7 +40,7 @@ def role_data(project, snapshot, initial):
     for role in {"gateway", "runner", "sandboxmanager"} & snapshot.keys():
         # These processes only validate their paths. Exercise actual writes as their UID.
         (mount,) = snapshot[role]["Mounts"]
-        name = role + "data"
+        name = "pyewit" + role + "data"
         require(mount["Name"] == project + "_" + name, "shared role volume")
         action = (
             "echo " + role + " > marker" if initial else "test $(cat marker) = " + role
@@ -56,21 +56,21 @@ def role_data(project, snapshot, initial):
 def identity(project, db):
     return (
         sql(
-            db, "SELECT installation_id,key_version,key_check FROM forgia.installation"
+            db, "SELECT installation_id,key_version,key_check FROM pyewit.installation"
         ),
         volume(
             project,
-            "forgiakeys",
+            "pyewitkeys",
             "test $(stat -c %u:%a .) = 65532:700 && test $(stat -c %u:%a *.key) = 65532:600 && sha256sum *.key",
         ),
     )
 
 
 def isolated(project, base, env, original):
-    other = "forgiatest" + secrets.token_hex(7)
-    first = env["FORGIA_PROXY_NETWORK"]
+    other = "pyewittest" + secrets.token_hex(7)
+    first = env["PYEWIT_PROXY_NETWORK"]
     second = other + "-proxy"
-    env = env | {"FORGIA_PROXY_NETWORK": second}
+    env = env | {"PYEWIT_PROXY_NETWORK": second}
     cmd = [other if arg == project else arg for arg in base]
     root = Path(base[-1]).parent
     network = root / "extra.json"
@@ -79,7 +79,7 @@ def isolated(project, base, env, original):
             {
                 "services": {
                     "postgres": {"networks": {"default": {}}},
-                    "forgia-migrator": {"networks": {"default": {}}},
+                    "pyewit-migrator": {"networks": {"default": {}}},
                 }
             }
         )
@@ -130,9 +130,9 @@ def isolated(project, base, env, original):
             timeout=20,
         )
         require(result.returncode == 2, "shared database listener")
-        for role in ["platform", "forgia-migrator"]:
+        for role in ["platform", "pyewit-migrator"]:
             require(
-                env["FORGIA_POSTGRES_PASSWORD"]
+                env["PYEWIT_POSTGRES_PASSWORD"]
                 not in str(inspect(run("ps", "-aq", role))["Config"]["Env"]),
                 "manager leaked password",
             )
@@ -140,7 +140,7 @@ def isolated(project, base, env, original):
             all(a != b for a, b in zip(identity(other, db), original, strict=True)),
             "shared installation",
         )
-        for store in ["appauth", "migratorauth"]:
+        for store in ["pyewitappauth", "pyewitmigratorauth"]:
             require(
                 volume(project, store, "sha256sum password")
                 != volume(other, store, "sha256sum password"),
@@ -151,8 +151,8 @@ def isolated(project, base, env, original):
 
 
 def faults(compose, project, db):
-    checksum = sql(db, "SELECT checksum FROM forgia.history WHERE version=1")
-    sql(db, "UPDATE forgia.history SET checksum='fault' WHERE version=1")
+    checksum = sql(db, "SELECT checksum FROM pyewit.history WHERE version=1")
+    sql(db, "UPDATE pyewit.history SET checksum='fault' WHERE version=1")
 
     def denied():
         result = compose("up", "--pull", "never", "-d", check=False)
@@ -160,42 +160,60 @@ def faults(compose, project, db):
             result.returncode and not compose("ps", "-q", "platform").stdout.strip(),
             "Platform started after failure",
         )
-        job = inspect(compose("ps", "-aq", "forgia-migrator").stdout.strip())
+        job = inspect(compose("ps", "-aq", "pyewit-migrator").stdout.strip())
         require(job["State"]["ExitCode"] == 2, "expected migration failure")
 
     compose("down")
     denied()
     db = compose("ps", "-q", "postgres").stdout.strip()
     require(
-        sql(db, "SELECT checksum FROM forgia.history WHERE version=1") == "fault",
+        sql(db, "SELECT checksum FROM pyewit.history WHERE version=1") == "fault",
         "history rewritten",
     )
-    sql(db, f"UPDATE forgia.history SET checksum='{checksum}' WHERE version=1")
+    sql(db, f"UPDATE pyewit.history SET checksum='{checksum}' WHERE version=1")
     compose("down")
     for store, damage, repair in [
-        ("forgiakeys", "mv *.key offline", "test ! -e *.key; mv offline keyname"),
-        ("forgiakeys", "chmod 755 .", "chmod 700 ."),
-        ("postgresdata", "chmod 750 cluster", "chmod 700 cluster"),
-        ("postgresdata", "chown 0 cluster", "chown 999 cluster"),
-        ("appauth", "mv password offline", "test ! -e password; mv offline password"),
-        ("migratorauth", "chmod 644 password", "chmod 640 password"),
+        ("pyewitkeys", "mv *.key offline", "test ! -e *.key; mv offline keyname"),
+        ("pyewitkeys", "chmod 755 .", "chmod 700 ."),
         (
-            "postgresdata",
+            "pyewitpostgresdata",
+            "mv cluster/pyewit-storage offline",
+            "test ! -e cluster/pyewit-storage; mv offline cluster/pyewit-storage",
+        ),
+        (
+            "pyewitpostgresdata",
+            "echo foreign-1 > cluster/pyewit-storage",
+            "test $(cat cluster/pyewit-storage) = foreign-1; echo pyewit-v1 > cluster/pyewit-storage",
+        ),
+        ("pyewitpostgresdata", "chmod 750 cluster", "chmod 700 cluster"),
+        ("pyewitpostgresdata", "chown 0 cluster", "chown 999 cluster"),
+        (
+            "pyewitappauth",
+            "mv password offline",
+            "test ! -e password; mv offline password",
+        ),
+        ("pyewitmigratorauth", "chmod 644 password", "chmod 640 password"),
+        (
+            "pyewitpostgresdata",
             "mv cluster/PG_VERSION offline",
             "test ! -e cluster/PG_VERSION; mv offline cluster/PG_VERSION",
         ),
     ]:
-        key = volume(project, "forgiakeys", "echo *.key")
+        key = volume(project, "pyewitkeys", "echo *.key")
         volume(project, store, damage)
-        if store == "forgiakeys":
+        if store == "pyewitkeys":
             denied()
         else:
             result = compose("run", "--rm", "--no-deps", "postgres", check=False)
-            require(result.returncode == 1, "damaged storage accepted")
+            require(
+                result.returncode == 1
+                and "storage incomplete or incompatible" in result.stderr,
+                "damaged storage not diagnosed",
+            )
         compose("down")
         volume(project, store, repair.replace("keyname", key))
-    # Preserve the owner-only group mapping used by the previous bind package.
-    volume(project, "postgresdata", "chgrp 0 cluster")
+    # Preserve the owner-only group mapping used by the official PostgreSQL image.
+    volume(project, "pyewitpostgresdata", "chgrp 0 cluster")
 
 
 def configuration(compose, values, services, base, directory, clean):
@@ -208,7 +226,7 @@ def configuration(compose, values, services, base, directory, clean):
             settings={
                 k: v
                 for k, v in values.items()
-                if k not in ("FORGIA_IMAGE_PREFIX", "FORGIA_VERSION")
+                if k not in ("PYEWIT_IMAGE_PREFIX", "PYEWIT_VERSION")
             },
         ).stdout
     )["services"]
@@ -240,9 +258,9 @@ def configuration(compose, values, services, base, directory, clean):
     for name, service in services.items():
         env = json.dumps(resolved[name]["environment"])
         for key in (
-            "FORGIA_POSTGRES_PASSWORD",
-            "FORGIA_APP_PASSWORD",
-            "FORGIA_MIGRATOR_PASSWORD",
+            "PYEWIT_POSTGRES_PASSWORD",
+            "PYEWIT_APP_PASSWORD",
+            "PYEWIT_MIGRATOR_PASSWORD",
         ):
             if key in values:
                 require(
@@ -250,9 +268,9 @@ def configuration(compose, values, services, base, directory, clean):
                     "manager could replace blank value",
                 )
         for secret, owner in [
-            ("FORGIA_POSTGRES_PASSWORD", "postgres"),
-            ("FORGIA_MIGRATOR_PASSWORD", "forgia-migrator"),
-            ("FORGIA_APP_PASSWORD", "platform"),
+            ("PYEWIT_POSTGRES_PASSWORD", "postgres"),
+            ("PYEWIT_MIGRATOR_PASSWORD", "pyewit-migrator"),
+            ("PYEWIT_APP_PASSWORD", "platform"),
         ]:
             if secret in values:
                 require(
@@ -264,7 +282,7 @@ def configuration(compose, values, services, base, directory, clean):
         else:
             default = defaults[name]["image"]
             require(
-                default.startswith("ghcr.io/fucinalabs/")
+                default.startswith("ghcr.io/beakylabs/")
                 and default.endswith(":0.3.0")
                 and service["pull_policy"] == "always",
                 "default or pull policy",
@@ -275,13 +293,13 @@ def configuration(compose, values, services, base, directory, clean):
                 and not service.get("privileged"),
                 "privilege boundary",
             )
-        if name == "forgia-migrator":
+        if name == "pyewit-migrator":
             require(service["restart"] == "no", "migrator restart policy")
     for key in [
-        "FORGIA_POSTGRES_PASSWORD",
-        "FORGIA_DB_ADDRESS",
-        "FORGIA_APP_PASSWORD",
-        "FORGIA_MIGRATOR_PASSWORD",
+        "PYEWIT_POSTGRES_PASSWORD",
+        "PYEWIT_DB_ADDRESS",
+        "PYEWIT_APP_PASSWORD",
+        "PYEWIT_MIGRATOR_PASSWORD",
     ]:
         if key in values:
             bad = compose(
@@ -296,13 +314,13 @@ def configuration(compose, values, services, base, directory, clean):
                 "unsafe required setting",
             )
     advanced = {
-        "FORGIA_GATEWAY_DATA": "/test/gateway",
-        "FORGIA_RUNNER_DATA": "/test/runner",
-        "FORGIA_SANDBOX_ROOT": "/test/sandboxes",
-        "FORGIA_KEY_DIR": "/test/keys",
-        "FORGIA_POSTGRES_DIR": "/test/data",
-        "FORGIA_APP_CREDENTIAL_DIR": "/test/data/app",
-        "FORGIA_MIGRATOR_CREDENTIAL_DIR": "/test/data/migrator",
+        "PYEWIT_GATEWAY_DATA": "/test/gateway",
+        "PYEWIT_RUNNER_DATA": "/test/runner",
+        "PYEWIT_SANDBOX_ROOT": "/test/sandboxes",
+        "PYEWIT_KEY_DIR": "/test/keys",
+        "PYEWIT_POSTGRES_DIR": "/test/data",
+        "PYEWIT_APP_CREDENTIAL_DIR": "/test/data/app",
+        "PYEWIT_MIGRATOR_CREDENTIAL_DIR": "/test/data/migrator",
     }
     parsed = json.loads(
         compose(

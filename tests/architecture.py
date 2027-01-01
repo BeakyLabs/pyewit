@@ -7,7 +7,7 @@ from pathlib import Path
 
 from git_lab import isolated
 
-MODULE = "github.com/FucinaLabs/forgIA"
+MODULE = "github.com/BeakyLabs/pyewit"
 ROLES = ("platform", "gateway", "runner", "sandboxmanager")
 
 

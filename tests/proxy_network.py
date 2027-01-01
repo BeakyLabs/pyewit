@@ -6,8 +6,8 @@ import secrets
 from postgres import IMAGE, docker
 from storage import require
 
-NAME = "FORGIA_PROXY_NETWORK"
-EXTERNAL = "FORGIA_PROXY_EXTERNAL"
+NAME = "PYEWIT_PROXY_NETWORK"
+EXTERNAL = "PYEWIT_PROXY_EXTERNAL"
 
 
 def topology(config, name=None, external=False):
@@ -34,7 +34,7 @@ def topology(config, name=None, external=False):
     require(set(networks) == expected, "unexpected project networks")
     for role, service in services.items():
         required = {"default"}
-        if bundled and role in ("postgres", "forgia-migrator"):
+        if bundled and role in ("postgres", "pyewit-migrator"):
             required = {"database"}
         if role == "platform":
             required = expected
@@ -51,7 +51,7 @@ def topology(config, name=None, external=False):
 def check_settings(compose, values, resolved):
     name = values.get(NAME)
     topology(resolved, name)
-    other = "forgiatest" + secrets.token_hex(7)
+    other = "pyewittest" + secrets.token_hex(7)
     settings = values | {NAME: other, EXTERNAL: "true"}
     alternate = compose("config", "--format", "json", env_file=False, settings=settings)
     topology(json.loads(alternate.stdout), other, True)

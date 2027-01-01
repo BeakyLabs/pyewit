@@ -29,10 +29,10 @@ func (l *lab) secrets() {
 		t.Fatal("shared password")
 	}
 	var encrypted []byte
-	must(t, l.admin.QueryRow("SELECT sealed FROM forgia.organizations WHERE id=1").Scan(&encrypted))
+	must(t, l.admin.QueryRow("SELECT sealed FROM pyewit.organizations WHERE id=1").Scan(&encrypted))
 	for _, q := range []string{
-		"UPDATE forgia.organizations SET sealed=set_byte(sealed,4,get_byte(sealed,4)#1) WHERE id=1",
-		"UPDATE forgia.organizations SET sealed=(SELECT sealed FROM forgia.organizations WHERE id=2) WHERE id=1",
+		"UPDATE pyewit.organizations SET sealed=set_byte(sealed,4,get_byte(sealed,4)#1) WHERE id=1",
+		"UPDATE pyewit.organizations SET sealed=(SELECT sealed FROM pyewit.organizations WHERE id=2) WHERE id=1",
 	} {
 		run(t, l.admin, q)
 		l.unavailable()
@@ -41,25 +41,25 @@ func (l *lab) secrets() {
 	l.driftA(true)
 	l.success()
 	l.driftA(false)
-	run(t, l.admin, "UPDATE forgia.organizations SET sealed=decode('00','hex') WHERE id=1")
+	run(t, l.admin, "UPDATE pyewit.organizations SET sealed=decode('00','hex') WHERE id=1")
 	l.success()
-	expect(t, l.admin, "SELECT count(*) FROM pg_roles WHERE rolname='forgia_1' AND rolcanlogin", 0)
+	expect(t, l.admin, "SELECT count(*) FROM pg_roles WHERE rolname='pyewit_1' AND rolcanlogin", 0)
 	_ = l.secret(2)
 	l.unavailable()
-	_, err := l.admin.Exec("UPDATE forgia.organizations SET sealed=$1 WHERE id=1", encrypted)
+	_, err := l.admin.Exec("UPDATE pyewit.organizations SET sealed=$1 WHERE id=1", encrypted)
 	must(t, err)
 	l.success()
-	run(t, l.admin, "UPDATE forgia.organizations SET generation=generation+1 WHERE id=1")
+	run(t, l.admin, "UPDATE pyewit.organizations SET generation=generation+1 WHERE id=1")
 	l.unavailable()
-	run(t, l.admin, "UPDATE forgia.organizations SET generation=generation-1 WHERE id=1")
+	run(t, l.admin, "UPDATE pyewit.organizations SET generation=generation-1 WHERE id=1")
 	l.fileFailures(m)
 	l.rotate(m)
 	l.revocation(pw)
-	run(t, l.admin, "REVOKE USAGE ON SCHEMA org_1 FROM forgia_1")
+	run(t, l.admin, "REVOKE USAGE ON SCHEMA org_1 FROM pyewit_1")
 	l.success()
 	l.success()
 	l.unavailable()
-	run(t, l.admin, "UPDATE forgia.organizations SET suspended=false WHERE id=1")
+	run(t, l.admin, "UPDATE pyewit.organizations SET suspended=false WHERE id=1")
 	l.success()
 }
 
@@ -90,7 +90,7 @@ func (l *lab) fileFailures(m master) {
 	l.success()
 	t.Run("dedicated storage", func(t *testing.T) {
 		dir := t.TempDir()
-		t.Setenv("FORGIA_KEY_DIR", dir)
+		t.Setenv("PYEWIT_KEY_DIR", dir)
 		must(t, os.Chmod(dir, 0750))
 		denied(t, m.load(false))
 		denied(t, l.migrate(globalScripts, organizationScripts))
@@ -109,9 +109,9 @@ func (l *lab) fileFailures(m master) {
 	})
 	l.success()
 	t.Run("inaccessible", func(t *testing.T) {
-		t.Setenv("FORGIA_KEY_DIR", "")
+		t.Setenv("PYEWIT_KEY_DIR", "")
 		denied(t, m.load(true))
-		t.Setenv("FORGIA_KEY_DIR", filepath.Join(t.TempDir(), "absent"))
+		t.Setenv("PYEWIT_KEY_DIR", filepath.Join(t.TempDir(), "absent"))
 		denied(t, m.load(true))
 	})
 }
@@ -120,31 +120,31 @@ func (l *lab) rotate(first master) {
 	t := l.t
 	ctx := context.Background()
 	var prior []byte
-	must(t, l.admin.QueryRow("SELECT sealed FROM forgia.organizations WHERE id=1").Scan(&prior))
+	must(t, l.admin.QueryRow("SELECT sealed FROM pyewit.organizations WHERE id=1").Scan(&prior))
 	password := l.secret(1)
-	run(t, l.admin, "ALTER TABLE forgia.installation RENAME key_check TO missing")
+	run(t, l.admin, "ALTER TABLE pyewit.installation RENAME key_check TO missing")
 	denied(t, check(l.app))
-	run(t, l.admin, "ALTER TABLE forgia.installation RENAME missing TO key_check")
-	run(t, l.admin, "UPDATE forgia.installation SET key_check=NULL")
+	run(t, l.admin, "ALTER TABLE pyewit.installation RENAME missing TO key_check")
+	run(t, l.admin, "UPDATE pyewit.installation SET key_check=NULL")
 	denied(t, l.migrate(globalScripts, organizationScripts))
-	_, err := l.admin.Exec("UPDATE forgia.installation SET key_check=$1", first.proof)
+	_, err := l.admin.Exec("UPDATE pyewit.installation SET key_check=$1", first.proof)
 	must(t, err)
-	t.Setenv("FORGIA_MASTER_ROTATE_FROM", "invalid")
+	t.Setenv("PYEWIT_MASTER_ROTATE_FROM", "invalid")
 	denied(t, l.migrate(globalScripts, organizationScripts))
-	t.Setenv("FORGIA_MASTER_ROTATE_FROM", "1")
+	t.Setenv("PYEWIT_MASTER_ROTATE_FROM", "1")
 	l.transitionFailures()
 	// Abort at publication. Neither the old envelope nor its version may change.
-	run(t, l.admin, "ALTER TABLE forgia.installation ADD CONSTRAINT old_only CHECK(key_version=1)")
+	run(t, l.admin, "ALTER TABLE pyewit.installation ADD CONSTRAINT old_only CHECK(key_version=1)")
 	denied(t, l.migrate(globalScripts, organizationScripts))
-	expect(t, l.admin, "SELECT key_version FROM forgia.installation", 1)
-	run(t, l.admin, "ALTER TABLE forgia.installation DROP CONSTRAINT old_only")
-	run(t, l.admin, "UPDATE forgia.organizations SET sealed=decode('10','hex') WHERE id=1")
+	expect(t, l.admin, "SELECT key_version FROM pyewit.installation", 1)
+	run(t, l.admin, "ALTER TABLE pyewit.installation DROP CONSTRAINT old_only")
+	run(t, l.admin, "UPDATE pyewit.organizations SET sealed=decode('10','hex') WHERE id=1")
 	denied(t, l.migrate(globalScripts, organizationScripts))
-	_, err = l.admin.Exec("UPDATE forgia.organizations SET sealed=$1 WHERE id=1", prior)
+	_, err = l.admin.Exec("UPDATE pyewit.organizations SET sealed=$1 WHERE id=1", prior)
 	must(t, err)
 	l.success()
 	l.success()
-	expect(t, l.admin, "SELECT key_version FROM forgia.installation", 2)
+	expect(t, l.admin, "SELECT key_version FROM pyewit.installation", 2)
 	var current master
 	must(t, current.read(ctx, l.app))
 	must(t, current.load(false))
@@ -175,7 +175,7 @@ func (l *lab) masterFaults(m master) {
 	denied(t, m.rewrap(ctx, tx, m, 99))
 	must(t, tx.Rollback())
 	t.Run("cannot create next", func(t *testing.T) {
-		t.Setenv("FORGIA_KEY_DIR", "")
+		t.Setenv("PYEWIT_KEY_DIR", "")
 		_, err := m.rotate(ctx, c, nil)
 		denied(t, err)
 	})
@@ -184,19 +184,19 @@ func (l *lab) masterFaults(m master) {
 func (l *lab) revocation(pw string) {
 	t := l.t
 	b := l.secret(2)
-	old := connect(t, l.cfg, "forgia_1", pw)
+	old := connect(t, l.cfg, "pyewit_1", pw)
 	old.SetMaxIdleConns(0)
-	run(t, l.admin, "UPDATE forgia.organizations SET suspended=true WHERE id=1")
+	run(t, l.admin, "UPDATE pyewit.organizations SET suspended=true WHERE id=1")
 	l.blockedRotation()
 	l.unavailable()
 	l.success()
 	denied(t, old.Ping())
-	expect(t, l.admin, "SELECT generation FROM forgia.organizations WHERE id=1 AND state='failed'", 2)
+	expect(t, l.admin, "SELECT generation FROM pyewit.organizations WHERE id=1 AND state='failed'", 2)
 	l.driftA(true)
-	run(t, l.admin, "UPDATE forgia.organizations SET suspended=false,reissue=true WHERE id=1")
+	run(t, l.admin, "UPDATE pyewit.organizations SET suspended=false,reissue=true WHERE id=1")
 	l.success()
 	l.unavailable()
-	expect(t, l.admin, "SELECT count(*) FROM pg_roles WHERE rolname='forgia_1' AND rolcanlogin", 0)
+	expect(t, l.admin, "SELECT count(*) FROM pg_roles WHERE rolname='pyewit_1' AND rolcanlogin", 0)
 	l.driftA(false)
 	l.success()
 	denied(t, old.Ping())
@@ -204,50 +204,50 @@ func (l *lab) revocation(pw string) {
 		t.Fatal("wrong rotation scope")
 	}
 	expect(t, l.login(1), "SELECT value FROM org_1.records WHERE id=1", 11)
-	run(t, l.admin, "ALTER ROLE forgia_1 NOLOGIN; UPDATE forgia.organizations SET reissue=true WHERE id=1")
+	run(t, l.admin, "ALTER ROLE pyewit_1 NOLOGIN; UPDATE pyewit.organizations SET reissue=true WHERE id=1")
 	l.success()
 	l.unavailable()
-	run(t, l.admin, "ALTER ROLE forgia_1 LOGIN")
+	run(t, l.admin, "ALTER ROLE pyewit_1 LOGIN")
 	l.success()
-	expect(t, l.admin, "SELECT count(*) FROM pg_roles WHERE rolname='forgia_1' AND rolcanlogin", 1)
+	expect(t, l.admin, "SELECT count(*) FROM pg_roles WHERE rolname='pyewit_1' AND rolcanlogin", 1)
 }
 
 func (l *lab) transitionFailures() {
 	t := l.t
 	// A deferred trigger rejects COMMIT, after all envelopes were rewritten.
-	run(t, l.admin, `SET ROLE forgia_migrator;
- CREATE FUNCTION forgia.stop_rotation() RETURNS trigger LANGUAGE plpgsql AS $$
+	run(t, l.admin, `SET ROLE pyewit_migrator;
+ CREATE FUNCTION pyewit.stop_rotation() RETURNS trigger LANGUAGE plpgsql AS $$
  BEGIN RAISE EXCEPTION 'fixture abort'; END $$;
- CREATE CONSTRAINT TRIGGER stop AFTER UPDATE OF key_version ON forgia.installation DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION forgia.stop_rotation();
+ CREATE CONSTRAINT TRIGGER stop AFTER UPDATE OF key_version ON pyewit.installation DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION pyewit.stop_rotation();
  RESET ROLE`)
 	denied(t, l.migrate(globalScripts, organizationScripts))
-	expect(t, l.admin, "SELECT key_version FROM forgia.installation", 1)
-	run(t, l.admin, "DROP TRIGGER stop ON forgia.installation; DROP FUNCTION forgia.stop_rotation()")
+	expect(t, l.admin, "SELECT key_version FROM pyewit.installation", 1)
+	run(t, l.admin, "DROP TRIGGER stop ON pyewit.installation; DROP FUNCTION pyewit.stop_rotation()")
 }
 
 func (l *lab) blockedRotation() {
 	t := l.t
-	run(t, l.admin, "UPDATE forgia.organizations SET reissue=true WHERE id=1")
+	run(t, l.admin, "UPDATE pyewit.organizations SET reissue=true WHERE id=1")
 	for _, predicate := range []string{"NOT isolating", "generation=1"} {
-		run(t, l.admin, "ALTER TABLE forgia.organizations ADD CONSTRAINT refuse CHECK ("+predicate+") NOT VALID")
+		run(t, l.admin, "ALTER TABLE pyewit.organizations ADD CONSTRAINT refuse CHECK ("+predicate+") NOT VALID")
 		denied(t, l.migrate(globalScripts, organizationScripts))
 		denied(t, check(l.app))
-		expect(t, l.admin, "SELECT generation FROM forgia.organizations WHERE id=1 AND reissue", 1)
-		run(t, l.admin, "ALTER TABLE forgia.organizations DROP CONSTRAINT refuse")
+		expect(t, l.admin, "SELECT generation FROM pyewit.organizations WHERE id=1 AND reissue", 1)
+		run(t, l.admin, "ALTER TABLE pyewit.organizations DROP CONSTRAINT refuse")
 	}
 }
 
 // The Python fixture restores the actual registry dump to a separate database
 // and advances the live key. Only the archived version can recover a login.
 func TestRestored(t *testing.T) {
-	if !*integration || os.Getenv("FORGIA_TEST_RESTORE") != "yes" {
+	if !*integration || os.Getenv("PYEWIT_TEST_RESTORE") != "yes" {
 		t.Skip("requires disposable restore")
 	}
 	cfg, err := endpoint()
 	must(t, err)
 	copyCfg := cfg
 	copyCfg.Database = "recovery"
-	restored := connect(t, copyCfg, "forgia_app", os.Getenv("FORGIA_APP_PASSWORD"))
+	restored := connect(t, copyCfg, "pyewit_app", os.Getenv("PYEWIT_APP_PASSWORD"))
 	ctx := context.Background()
 	var old master
 	must(t, old.read(ctx, restored))
@@ -256,13 +256,13 @@ func TestRestored(t *testing.T) {
 	newer, err := os.ReadFile(current.path())
 	must(t, err)
 	t.Run("wrong version", func(t *testing.T) {
-		t.Setenv("FORGIA_KEY_DIR", t.TempDir())
+		t.Setenv("PYEWIT_KEY_DIR", t.TempDir())
 		must(t, os.WriteFile(old.path(), newer, 0600))
 		_, e := login(ctx, restored, 1)
 		denied(t, e)
 	})
 	secret, err := login(ctx, restored, 1)
 	must(t, err)
-	tenant := connect(t, cfg, "forgia_1", secret)
+	tenant := connect(t, cfg, "pyewit_1", secret)
 	expect(t, tenant, "SELECT organization_id FROM org_1.identity", 1)
 }

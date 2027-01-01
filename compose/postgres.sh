@@ -1,8 +1,9 @@
 # Prepare only the three dedicated roots, before dropping privileges.
 set -eu
+trap 'echo "Pyewit database storage incomplete or incompatible. Preserve it and check the dedicated volumes." >&2' EXIT
 cd /var/lib/postgresql/data
-app=/run/forgia-app
-migrator=/run/forgia-migrator
+app=/run/pyewit-app
+migrator=/run/pyewit-migrator
 check() {
   test ! -L "$1"
   test "$(stat -c '%u:%g:%a' "$1")" = "999:999:$2"
@@ -22,7 +23,7 @@ if [ ! -e cluster ]; then
   # BOOTSTRAP
 else
   check . 700
-  # Older official root entrypoints created PGDATA as 999:0, still owner-only.
+  # PostgreSQL may use group 0 on owner-only PGDATA.
   test -d cluster && test ! -L cluster || exit 1
   case "$(stat -c '%u:%g:%a' cluster)" in
     999:999:700|999:0:700) ;;
@@ -30,8 +31,12 @@ else
   esac
   test -f cluster/PG_VERSION && test ! -L cluster/PG_VERSION || exit 1
   test "$(cat cluster/PG_VERSION)" = 17
+  check cluster/pyewit-storage 600
+  test -f cluster/pyewit-storage
+  test "$(stat -c '%h:%s' cluster/pyewit-storage)" = 1:10
+  test "$(cat cluster/pyewit-storage)" = pyewit-v1
   for role in app migrator; do
-    dir="/run/forgia-$role"
+    dir="/run/pyewit-$role"
     if [ -e "$role" ]; then test "$role" -ef "$dir"; fi
     check "$dir" 750
     check "$dir/password" 640
@@ -40,4 +45,5 @@ else
   done
 fi
 # A manager may also attach a project-wide network. Never listen there.
-exec gosu postgres docker-entrypoint.sh postgres -c listen_addresses=127.0.0.1,forgia-db-internal
+trap - EXIT
+exec gosu postgres docker-entrypoint.sh postgres -c listen_addresses=127.0.0.1,pyewit-db-internal

@@ -359,29 +359,29 @@ export function themeVariables(input: CustomTheme): Record<string, string> {
   let hover = mix(colors.accent, onAccent, 0.08);
   if (contrast(onAccent, hover) < 4.5) hover = colors.accent;
   const values: Record<string, string> = {
-    "--forgia-bg": colors.background,
-    "--forgia-panel": panel,
-    "--forgia-raised": raised,
-    "--forgia-input": inputSurface,
-    "--forgia-sidebar": colors.sidebar,
-    "--forgia-selected": selected,
-    "--forgia-sidebar-text": foreground(colors.sidebar),
-    "--forgia-selected-text": foreground(selected),
-    "--forgia-text": text,
-    "--forgia-muted": readableOn(mix(colors.background, text, 0.65), surfaces),
-    "--forgia-border": mix(colors.background, text, 0.22),
-    "--forgia-border-strong": readableOn(
+    "--pyewit-bg": colors.background,
+    "--pyewit-panel": panel,
+    "--pyewit-raised": raised,
+    "--pyewit-input": inputSurface,
+    "--pyewit-sidebar": colors.sidebar,
+    "--pyewit-selected": selected,
+    "--pyewit-sidebar-text": foreground(colors.sidebar),
+    "--pyewit-selected-text": foreground(selected),
+    "--pyewit-text": text,
+    "--pyewit-muted": readableOn(mix(colors.background, text, 0.65), surfaces),
+    "--pyewit-border": mix(colors.background, text, 0.22),
+    "--pyewit-border-strong": readableOn(
       mix(colors.background, text, 0.5),
       surfaces,
       3,
     ),
-    "--forgia-primary": colors.accent,
-    "--forgia-primary-hover": hover,
-    "--forgia-on-primary": onAccent,
-    "--forgia-link": readableOn(colors.accent, [...surfaces, accentSurface]),
-    "--forgia-sidebar-link": readable(colors.accent, colors.sidebar),
-    "--forgia-accent-surface": accentSurface,
-    "--forgia-accent-border": readable(colors.accent, raised, 3),
+    "--pyewit-primary": colors.accent,
+    "--pyewit-primary-hover": hover,
+    "--pyewit-on-primary": onAccent,
+    "--pyewit-link": readableOn(colors.accent, [...surfaces, accentSurface]),
+    "--pyewit-sidebar-link": readable(colors.accent, colors.sidebar),
+    "--pyewit-accent-surface": accentSurface,
+    "--pyewit-accent-border": readable(colors.accent, raised, 3),
     "--ds-hover": surface(0.08),
     "--ds-pressed": surface(0.12),
     "--ds-disabled-bg": raised,
@@ -415,11 +415,11 @@ export function themeVariables(input: CustomTheme): Record<string, string> {
     values[`--ds-${role}-border`] = readable(seed, background, 3);
     values[`--ds-${role}-icon`] = fg;
   }
-  values["--forgia-success"] = values["--ds-success-text"]!;
-  values["--forgia-warning"] = values["--ds-warning-text"]!;
-  values["--forgia-danger"] = values["--ds-danger-text"]!;
-  values["--forgia-danger-bg"] = values["--ds-danger-bg"]!;
-  values["--forgia-danger-border"] = values["--ds-danger-border"]!;
+  values["--pyewit-success"] = values["--ds-success-text"]!;
+  values["--pyewit-warning"] = values["--ds-warning-text"]!;
+  values["--pyewit-danger"] = values["--ds-danger-text"]!;
+  values["--pyewit-danger-bg"] = values["--ds-danger-bg"]!;
+  values["--pyewit-danger-border"] = values["--ds-danger-border"]!;
   return values;
 }
 export const defaultThemes: Record<"light" | "dark", CustomTheme> = {

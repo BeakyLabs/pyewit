@@ -1,25 +1,25 @@
 /* Generated from shared/appearance. Run npm run ds:generate. */
 :root,
 [data-ds-mode="light"] {
-  --forgia-bg: #fafafc;
-  --forgia-panel: #f4f4f6;
-  --forgia-raised: #ebebed;
-  --forgia-input: #e1e1e3;
-  --forgia-sidebar: #edeff2;
-  --forgia-selected: #86898e;
-  --forgia-sidebar-text: #000;
-  --forgia-selected-text: #000;
-  --forgia-text: #000;
-  --forgia-muted: #585858;
-  --forgia-border: #c3c3c5;
-  --forgia-border-strong: #7d7d7e;
-  --forgia-primary: #414b5c;
-  --forgia-primary-hover: #505969;
-  --forgia-on-primary: #fff;
-  --forgia-link: #414b5c;
-  --forgia-sidebar-link: #414b5c;
-  --forgia-accent-surface: #e8e9ec;
-  --forgia-accent-border: #414b5c;
+  --pyewit-bg: #fafafc;
+  --pyewit-panel: #f4f4f6;
+  --pyewit-raised: #ebebed;
+  --pyewit-input: #e1e1e3;
+  --pyewit-sidebar: #edeff2;
+  --pyewit-selected: #86898e;
+  --pyewit-sidebar-text: #000;
+  --pyewit-selected-text: #000;
+  --pyewit-text: #000;
+  --pyewit-muted: #585858;
+  --pyewit-border: #c3c3c5;
+  --pyewit-border-strong: #7d7d7e;
+  --pyewit-primary: #414b5c;
+  --pyewit-primary-hover: #505969;
+  --pyewit-on-primary: #fff;
+  --pyewit-link: #414b5c;
+  --pyewit-sidebar-link: #414b5c;
+  --pyewit-accent-surface: #e8e9ec;
+  --pyewit-accent-border: #414b5c;
   --ds-hover: #e6e6e8;
   --ds-pressed: #dcdcde;
   --ds-disabled-bg: #ebebed;
@@ -51,34 +51,34 @@
   --ds-danger-text: #b91c1c;
   --ds-danger-border: #b91c1c;
   --ds-danger-icon: #b91c1c;
-  --forgia-success: #137337;
-  --forgia-warning: #8f5706;
-  --forgia-danger: #b91c1c;
-  --forgia-danger-bg: #f4e4e6;
-  --forgia-danger-border: #b91c1c;
+  --pyewit-success: #137337;
+  --pyewit-warning: #8f5706;
+  --pyewit-danger: #b91c1c;
+  --pyewit-danger-bg: #f4e4e6;
+  --pyewit-danger-border: #b91c1c;
 }
 
 .dark,
 [data-ds-mode="dark"] {
-  --forgia-bg: #101012;
-  --forgia-panel: #161618;
-  --forgia-raised: #1e1e20;
-  --forgia-input: #28282a;
-  --forgia-sidebar: #18181b;
-  --forgia-selected: #65656a;
-  --forgia-sidebar-text: #fff;
-  --forgia-selected-text: #fff;
-  --forgia-text: #fff;
-  --forgia-muted: #ababac;
-  --forgia-border: #454546;
-  --forgia-border-strong: #888889;
-  --forgia-primary: #a1a1aa;
-  --forgia-primary-hover: #94949c;
-  --forgia-on-primary: #000;
-  --forgia-link: #a1a1aa;
-  --forgia-sidebar-link: #a1a1aa;
-  --forgia-accent-surface: #1f1f21;
-  --forgia-accent-border: #a1a1aa;
+  --pyewit-bg: #101012;
+  --pyewit-panel: #161618;
+  --pyewit-raised: #1e1e20;
+  --pyewit-input: #28282a;
+  --pyewit-sidebar: #18181b;
+  --pyewit-selected: #65656a;
+  --pyewit-sidebar-text: #fff;
+  --pyewit-selected-text: #fff;
+  --pyewit-text: #fff;
+  --pyewit-muted: #ababac;
+  --pyewit-border: #454546;
+  --pyewit-border-strong: #888889;
+  --pyewit-primary: #a1a1aa;
+  --pyewit-primary-hover: #94949c;
+  --pyewit-on-primary: #000;
+  --pyewit-link: #a1a1aa;
+  --pyewit-sidebar-link: #a1a1aa;
+  --pyewit-accent-surface: #1f1f21;
+  --pyewit-accent-border: #a1a1aa;
   --ds-hover: #232325;
   --ds-pressed: #2d2d2e;
   --ds-disabled-bg: #1e1e20;
@@ -110,11 +110,11 @@
   --ds-danger-text: #d47272;
   --ds-danger-border: #bd2727;
   --ds-danger-icon: #d47272;
-  --forgia-success: #4d9e6c;
-  --forgia-warning: #b78640;
-  --forgia-danger: #d47272;
-  --forgia-danger-bg: #211113;
-  --forgia-danger-border: #bd2727;
+  --pyewit-success: #4d9e6c;
+  --pyewit-warning: #b78640;
+  --pyewit-danger: #d47272;
+  --pyewit-danger-bg: #211113;
+  --pyewit-danger-border: #bd2727;
 }
 
 :root,

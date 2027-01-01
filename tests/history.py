@@ -118,7 +118,7 @@ def check_ref_coverage(root, existing):
     expected = existing.copy()
 
     def probe(name, *parents):
-        marker = "FORGIA_TEST_MARKER_" + secrets.token_hex(12).upper()
+        marker = "PYEWIT_TEST_MARKER_" + secrets.token_hex(12).upper()
         blob = command(
             root, "git", "hash-object", "-w", "--stdin", stdin=marker + "\n"
         ).strip()
@@ -126,7 +126,7 @@ def check_ref_coverage(root, existing):
             root, "git", "mktree", stdin=f"100644 blob {blob}\t{name}\n"
         ).strip()
         commit = git(root, "commit-tree", tree, *parents, "-m", "temporary ref probe")
-        expected[f"{commit}:{name}:forgia-test-sentinel:1"] = 1
+        expected[f"{commit}:{name}:pyewit-test-sentinel:1"] = 1
         return commit
 
     # Only the second parent contains its marker. The merge adds a different one.
@@ -179,8 +179,8 @@ def verify(root):
     git(root, "config", "user.name", "Local scanner fixture")
     git(root, "config", "user.email", "fixture@example.invalid")
     reviewed(root)
-    marker = "FORGIA_TEST_MARKER_" + secrets.token_hex(12).upper()
-    first = probe_commit(root, "probe.txt", 1, "forgia-test-sentinel", marker, marker)
+    marker = "PYEWIT_TEST_MARKER_" + secrets.token_hex(12).upper()
+    first = probe_commit(root, "probe.txt", 1, "pyewit-test-sentinel", marker, marker)
     history(root, first)
     git(root, "rm", "-q", "--", "probe.txt")
     git(root, "commit", "-qm", "retire temporary marker")

@@ -4,7 +4,7 @@ import { createInstrumenter } from "istanbul-lib-instrument";
 import { relative } from "node:path";
 export default function instrument() {
   return {
-    name: "forgia-coverage",
+    name: "pyewit-coverage",
     enforce: "post",
     transform(source, id) {
       const file = relative(process.cwd(), id).replace(

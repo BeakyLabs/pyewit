@@ -1,9 +1,9 @@
 // Package sandboxmanager defines the sandbox manager's local configuration.
 package sandboxmanager
 
-import "github.com/FucinaLabs/forgIA/internal/shared"
+import "github.com/BeakyLabs/pyewit/internal/shared"
 
 // Validate checks the working directory destination.
 func Validate() error {
-	return shared.Path("FORGIA_SANDBOX_ROOT")
+	return shared.Path("PYEWIT_SANDBOX_ROOT")
 }

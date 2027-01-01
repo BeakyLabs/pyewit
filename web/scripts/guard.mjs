@@ -20,10 +20,10 @@ const all = (patterns) => globSync(patterns).map(read).join("\n");
 function tokens(css) {
   const aliases = new Map();
   for (const [, key, value] of css.matchAll(
-    /(--(?:ds|forgia)-[\w-]+):([^;]+);/g,
+    /(--(?:ds|pyewit)-[\w-]+):([^;]+);/g,
   )) {
     const refs = aliases.get(key) ?? new Set();
-    for (const [, name] of value.matchAll(/var\((--(?:ds|forgia)-[\w-]+)/g))
+    for (const [, name] of value.matchAll(/var\((--(?:ds|pyewit)-[\w-]+)/g))
       refs.add(name);
     aliases.set(key, refs);
   }
@@ -33,7 +33,7 @@ function tokens(css) {
     for (const name of aliases.get(key))
       resolve(name, new Set([...stack, key]));
   }
-  for (const [, key] of css.matchAll(/var\((--(?:ds|forgia)-[\w-]+)/g))
+  for (const [, key] of css.matchAll(/var\((--(?:ds|pyewit)-[\w-]+)/g))
     resolve(key, new Set());
 }
 const placeholders = (value) =>
@@ -53,15 +53,15 @@ function checkTheme(colors) {
   const check = (fg, bg, min = 4.5) =>
     assert(contrast(values[fg], values[bg]) >= min, fg + " on " + bg);
   for (const role of ["bg", "panel", "raised", "input"]) {
-    const bg = "--forgia-" + role;
+    const bg = "--pyewit-" + role;
     for (const text of [
-      "--forgia-text",
-      "--forgia-muted",
-      "--forgia-link",
+      "--pyewit-text",
+      "--pyewit-muted",
+      "--pyewit-link",
       "--ds-placeholder",
     ])
       check(text, bg);
-    for (const border of ["--ds-focus", "--forgia-border-strong"])
+    for (const border of ["--ds-focus", "--pyewit-border-strong"])
       check(border, bg, 3);
   }
   for (const role of ["info", "neutral", "success", "danger", "warning"]) {
@@ -69,12 +69,12 @@ function checkTheme(colors) {
     check("--ds-" + role + "-border", "--ds-" + role + "-bg", 3);
   }
   for (const role of ["primary", "primary-hover"])
-    check("--forgia-on-primary", "--forgia-" + role);
-  for (const role of ["--forgia-sidebar", "--ds-nav-hover"])
-    check("--forgia-sidebar-text", role);
-  check("--forgia-selected-text", "--forgia-selected");
-  check("--ds-focus-selected", "--forgia-selected", 3);
-  check("--forgia-selected", "--forgia-sidebar", 3);
+    check("--pyewit-on-primary", "--pyewit-" + role);
+  for (const role of ["--pyewit-sidebar", "--ds-nav-hover"])
+    check("--pyewit-sidebar-text", role);
+  check("--pyewit-selected-text", "--pyewit-selected");
+  check("--ds-focus-selected", "--pyewit-selected", 3);
+  check("--pyewit-selected", "--pyewit-sidebar", 3);
 }
 assert.deepEqual(await designSystemIssues(), []);
 for (const text of [

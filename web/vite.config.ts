@@ -7,7 +7,7 @@ import { globSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import config from "./app.config.ts";
 export default defineConfig(({ mode }) => {
-  const measuring = Boolean(process.env.FORGIA_COVERAGE);
+  const measuring = Boolean(process.env.PYEWIT_COVERAGE);
   const lab = mode === "lab";
   const output = lab ? "dist-lab" : "dist";
   const icons = new Set<string>();

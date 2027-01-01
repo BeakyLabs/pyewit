@@ -136,7 +136,7 @@ def check_targets(report, expected):
         raise ValueError("incomplete source or rule set")
 
 
-IMAGES = ("forgia", "forgia-gateway", "forgia-runner", "forgia-sandbox-manager")
+IMAGES = ("pyewit", "pyewit-gateway", "pyewit-runner", "pyewit-sandbox-manager")
 REQUIRED = {"osv-module", "osv-web", "govulncheck-source", "opengrep-source"} | {
     f"trivy-{tag}" for tag in IMAGES
 }
@@ -261,11 +261,11 @@ def commands():
     )
     for tag in IMAGES:
         image = (
-            os.environ["FORGIA_IMAGE_PREFIX"]
+            os.environ["PYEWIT_IMAGE_PREFIX"]
             + "/"
             + tag
             + ":"
-            + os.environ["FORGIA_VERSION"]
+            + os.environ["PYEWIT_VERSION"]
         )
         yield (
             "trivy",

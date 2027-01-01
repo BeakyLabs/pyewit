@@ -113,7 +113,7 @@ def revision(root):
 
 
 def failure(root, case, tool, output, started, code):
-    stages = re.findall(r"^forgia-stage=([a-z-]+)$", output, re.MULTILINE)
+    stages = re.findall(r"^pyewit-stage=([a-z-]+)$", output, re.MULTILINE)
     stage = next((s for s in reversed(stages) if s in STAGES), "command")
     normalized = output.lower().replace("no leaks found", "")
     hints = [s for s in HINTS if s.lower() in normalized]

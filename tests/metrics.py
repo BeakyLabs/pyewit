@@ -26,7 +26,7 @@ def run(*args, **opts):
         args = (
             "/bin/sh",
             "-ec",
-            '. ./scripts/env.sh; forgia_env quick; cd "$1"; shift; exec "$@"',
+            '. ./scripts/env.sh; pyewit_env quick; cd "$1"; shift; exec "$@"',
             "metrics",
             opts.pop("cwd", "."),
             *args,

@@ -9,7 +9,7 @@ import (
 )
 
 func (l *lab) held() {
-	expect(l.t, l.admin, `SELECT count(*) FROM forgia.organizations JOIN pg_roles ON rolname='forgia_'||id
+	expect(l.t, l.admin, `SELECT count(*) FROM pyewit.organizations JOIN pg_roles ON rolname='pyewit_'||id
 	 WHERE id=1 AND state='failed' AND suspended AND NOT isolating AND NOT rolcanlogin
 	 AND NOT has_schema_privilege(oid,'org_1','USAGE')`, 1)
 }
@@ -39,10 +39,10 @@ func TestUpgrade(t *testing.T) {
 		return
 	}
 	l.success()
-	run(t, l.provision, "INSERT INTO forgia.organizations(id) VALUES(1),(2),(3),(4),(5); SELECT forgia.activate(1); SELECT forgia.activate(2); SELECT forgia.activate(3); SELECT forgia.activate(4)")
+	run(t, l.provision, "INSERT INTO pyewit.organizations(id) VALUES(1),(2),(3),(4),(5); SELECT pyewit.activate(1); SELECT pyewit.activate(2); SELECT pyewit.activate(3); SELECT pyewit.activate(4)")
 	l.success()
 	l.success()
-	expect(t, l.admin, "SELECT count(*) FROM forgia.history", 1)
+	expect(t, l.admin, "SELECT count(*) FROM pyewit.history", 1)
 	expect(t, l.admin, "SELECT count(*) FROM org_1.identity WHERE created_at IS NOT NULL", 1)
 	global := append(globalScripts, "ALTER TABLE installation ADD COLUMN upgrade_probe_global integer NOT NULL DEFAULT 11;")
 	tenant := append(organizationScripts, "ALTER TABLE identity ADD COLUMN upgrade_probe_tenant integer NOT NULL DEFAULT 17;")
@@ -81,11 +81,11 @@ func (l *lab) upgraded(global, tenant []string) {
 	must(t, l.migrate(global, tenant))
 	must(t, verify(l.app, global, tenant))
 	denied(t, check(l.app))
-	expect(t, l.admin, "SELECT upgrade_probe_global FROM forgia.installation", 11)
+	expect(t, l.admin, "SELECT upgrade_probe_global FROM pyewit.installation", 11)
 	expect(t, l.admin, "SELECT upgrade_probe_tenant FROM org_2.identity", 17)
-	expect(t, l.admin, "SELECT count(*) FROM forgia.history", 2)
+	expect(t, l.admin, "SELECT count(*) FROM pyewit.history", 2)
 	expect(t, l.admin, "SELECT count(*) FROM org_2.history", 2)
-	expect(t, l.admin, "SELECT count(*) FROM forgia.organizations WHERE id=5 AND state='pending' AND NOT suspended AND sealed IS NULL", 1)
+	expect(t, l.admin, "SELECT count(*) FROM pyewit.organizations WHERE id=5 AND state='pending' AND NOT suspended AND sealed IS NULL", 1)
 	l.available(2)
 }
 
@@ -93,11 +93,11 @@ func (l *lab) revokedUpgrade(global, tenant []string) {
 	t := l.t
 	old := l.login(1)
 	old.SetMaxIdleConns(0)
-	run(t, l.admin, `REVOKE USAGE ON SCHEMA org_1 FROM forgia_1;
- ALTER ROLE forgia_3 NOLOGIN;
- REVOKE SELECT ON org_4.identity FROM forgia_4`)
+	run(t, l.admin, `REVOKE USAGE ON SCHEMA org_1 FROM pyewit_1;
+ ALTER ROLE pyewit_3 NOLOGIN;
+ REVOKE SELECT ON org_4.identity FROM pyewit_4`)
 	forbidden(t, old, "SELECT * FROM org_1.identity")
-	expect(t, l.admin, `SELECT count(*) FROM pg_roles WHERE rolname='forgia_1' AND rolcanlogin
+	expect(t, l.admin, `SELECT count(*) FROM pg_roles WHERE rolname='pyewit_1' AND rolcanlogin
   AND has_table_privilege(oid,'org_1.identity','SELECT') AND NOT has_schema_privilege(oid,'org_1','USAGE')`, 1)
 	l.interruptAtSecond(global, tenant)
 	l.held()
@@ -108,20 +108,20 @@ func (l *lab) revokedUpgrade(global, tenant []string) {
 		l.unavailable()
 		denied(t, old.Ping())
 		expect(t, l.admin, "SELECT count(*) FROM org_1.history", 1)
-		expect(t, l.admin, "SELECT count(*) FROM forgia.organizations WHERE id IN (3,4) AND state='failed'", 2)
+		expect(t, l.admin, "SELECT count(*) FROM pyewit.organizations WHERE id IN (3,4) AND state='failed'", 2)
 	}
-	run(t, l.admin, "UPDATE forgia.organizations SET reissue=true WHERE id=1")
+	run(t, l.admin, "UPDATE pyewit.organizations SET reissue=true WHERE id=1")
 	l.upgraded(global, tenant)
 	l.held()
 	l.unavailable()
-	expect(t, l.admin, "SELECT generation FROM forgia.organizations WHERE id=1", 2)
-	run(t, l.admin, "UPDATE forgia.organizations SET suspended=false WHERE id=1")
+	expect(t, l.admin, "SELECT generation FROM pyewit.organizations WHERE id=1", 2)
+	run(t, l.admin, "UPDATE pyewit.organizations SET suspended=false WHERE id=1")
 	l.upgraded(global, tenant)
 	l.available(1)
 	denied(t, old.Ping())
 	expect(t, l.admin, "SELECT upgrade_probe_tenant FROM org_1.identity", 17)
-	expect(t, l.admin, "SELECT count(*) FROM forgia.organizations WHERE id=3 AND NOT suspended AND NOT reactivate AND state='failed'", 1)
-	run(t, l.admin, "ALTER ROLE forgia_3 LOGIN; GRANT SELECT ON org_4.identity TO forgia_4")
+	expect(t, l.admin, "SELECT count(*) FROM pyewit.organizations WHERE id=3 AND NOT suspended AND NOT reactivate AND state='failed'", 1)
+	run(t, l.admin, "ALTER ROLE pyewit_3 LOGIN; GRANT SELECT ON org_4.identity TO pyewit_4")
 	l.upgraded(global, tenant)
 	l.available(3)
 	l.available(4)

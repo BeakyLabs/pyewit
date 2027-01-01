@@ -15,7 +15,7 @@ import (
 func (m master) rewrap(ctx context.Context, tx *sql.Tx, next master, id int64) error {
 	var generation int64
 	var sealed []byte
-	if err := tx.QueryRowContext(ctx, "SELECT generation,sealed FROM forgia.organizations WHERE id=$1 FOR UPDATE", id).Scan(&generation, &sealed); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT generation,sealed FROM pyewit.organizations WHERE id=$1 FOR UPDATE", id).Scan(&generation, &sealed); err != nil {
 		return err
 	}
 	if generation == 0 {
@@ -25,7 +25,7 @@ func (m master) rewrap(ctx context.Context, tx *sql.Tx, next master, id int64) e
 	if err != nil {
 		return errDatabase
 	}
-	_, err = tx.ExecContext(ctx, "UPDATE forgia.organizations SET sealed=$1 WHERE id=$2", next.seal(id, generation, password), id)
+	_, err = tx.ExecContext(ctx, "UPDATE pyewit.organizations SET sealed=$1 WHERE id=$2", next.seal(id, generation, password), id)
 	return err
 }
 
@@ -44,7 +44,7 @@ func (m master) rotate(ctx context.Context, conn *sql.Conn, ids []int64) (master
 			return master{}, err
 		}
 	}
-	if _, err = tx.ExecContext(ctx, "UPDATE forgia.installation SET key_version=$1,key_check=$2", next.version, next.proof); err != nil {
+	if _, err = tx.ExecContext(ctx, "UPDATE pyewit.installation SET key_version=$1,key_check=$2", next.version, next.proof); err != nil {
 		return master{}, err
 	}
 	if err = tx.Commit(); err != nil {
@@ -65,7 +65,7 @@ func privateDirectory(dir string, uid int) bool {
 
 // Only an empty directory or a retry of this installation may start a key set.
 func (m master) validStorage(initial bool) bool {
-	dir := os.Getenv("FORGIA_KEY_DIR")
+	dir := os.Getenv("PYEWIT_KEY_DIR")
 	if !privateDirectory(dir, os.Geteuid()) {
 		return false
 	}
@@ -80,7 +80,7 @@ func loadMaster(ctx context.Context, conn *sql.Conn, ids []int64) (master, error
 	var m master
 	if err := conn.QueryRowContext(ctx, metadata+`
  WHERE key_check IS NOT NULL OR (key_version=1 AND NOT EXISTS
- (SELECT FROM forgia.organizations WHERE sealed IS NOT NULL))`).Scan(&m.installation, &m.version, &m.proof); err != nil {
+ (SELECT FROM pyewit.organizations WHERE sealed IS NOT NULL))`).Scan(&m.installation, &m.version, &m.proof); err != nil {
 		return m, err
 	}
 	initial := m.proof == nil
@@ -92,14 +92,14 @@ func loadMaster(ctx context.Context, conn *sql.Conn, ids []int64) (master, error
 	}
 	if initial {
 		var version int64
-		if err := conn.QueryRowContext(ctx, `UPDATE forgia.installation SET key_check=$1
- WHERE key_version=1 AND key_check IS NULL AND NOT EXISTS (SELECT FROM forgia.organizations WHERE sealed IS NOT NULL)
+		if err := conn.QueryRowContext(ctx, `UPDATE pyewit.installation SET key_check=$1
+ WHERE key_version=1 AND key_check IS NULL AND NOT EXISTS (SELECT FROM pyewit.organizations WHERE sealed IS NOT NULL)
  RETURNING key_version`, m.proof).Scan(&version); err != nil {
 			return m, err
 		}
 		m.remind(0)
 	}
-	return m.requested(ctx, conn, ids, os.Getenv("FORGIA_MASTER_ROTATE_FROM"))
+	return m.requested(ctx, conn, ids, os.Getenv("PYEWIT_MASTER_ROTATE_FROM"))
 }
 
 func (m master) requested(ctx context.Context, conn *sql.Conn, ids []int64, from string) (master, error) {
@@ -114,7 +114,7 @@ func (m master) requested(ctx context.Context, conn *sql.Conn, ids []int64, from
 
 func (m master) issue(ctx context.Context, s session, id, generation int64) error {
 	password := []byte(randPassword())
-	_, err := s.ExecContext(ctx, "SELECT forgia.install_login($1,$2,$3,$4)", id, generation, m.seal(id, generation+1, password), verifier(string(password)))
+	_, err := s.ExecContext(ctx, "SELECT pyewit.install_login($1,$2,$3,$4)", id, generation, m.seal(id, generation+1, password), verifier(string(password)))
 	return err
 }
 

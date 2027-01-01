@@ -38,13 +38,13 @@ func Serve(ctx context.Context) error {
 	if err := Validate(); err != nil {
 		return err
 	}
-	address := os.Getenv("FORGIA_WEB_ADDRESS")
+	address := os.Getenv("PYEWIT_WEB_ADDRESS")
 	if address == "" {
-		return errors.New("missing FORGIA_WEB_ADDRESS")
+		return errors.New("missing PYEWIT_WEB_ADDRESS")
 	}
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
-		return errors.New("invalid or unavailable FORGIA_WEB_ADDRESS")
+		return errors.New("invalid or unavailable PYEWIT_WEB_ADDRESS")
 	}
 	server := &http.Server{Handler: staticSite(os.DirFS("web/dist")), ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32768}
 	ctx, stop := context.WithCancel(ctx)
@@ -74,7 +74,7 @@ func listen(server *http.Server, listener net.Listener, done chan<- error, stop 
 
 // Ready probes the same page as the proxy, only on the local interface.
 func Ready() bool {
-	_, port, _ := net.SplitHostPort(os.Getenv("FORGIA_WEB_ADDRESS"))
+	_, port, _ := net.SplitHostPort(os.Getenv("PYEWIT_WEB_ADDRESS"))
 	client := http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{}}
 	response, err := client.Get("http://127.0.0.1:" + port + "/")
 	if err != nil {

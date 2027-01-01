@@ -11,7 +11,7 @@ for (const file of sources) {
     "AppSamples",
     "AppInventory",
     "__coverage__",
-    "forgia-lab-",
+    "pyewit-lab-",
   ])
     assert(!source.includes(marker), "Test content in product bundle");
 }

@@ -23,7 +23,7 @@ def fixture(root, arch, image, layer=None, *, content=b"test", mtime=1):
     tag = f"localhost/fixture/{image}:0.3.0"
     raw = io.BytesIO()
     with tarfile.open(fileobj=raw, mode="w") as data:
-        file = tarfile.TarInfo("forgia")
+        file = tarfile.TarInfo("pyewit")
         file.size = len(content)
         file.mtime = mtime
         data.addfile(file, io.BytesIO(content))
@@ -35,7 +35,7 @@ def fixture(root, arch, image, layer=None, *, content=b"test", mtime=1):
             "rootfs": {"diff_ids": [dist.digest(raw.getvalue())]},
             "config": {
                 "User": "65532:65532",
-                "Entrypoint": ["/forgia"],
+                "Entrypoint": ["/pyewit"],
                 "Cmd": ["serve"],
                 "Labels": dist.annotations(SHA, image),
             },
@@ -128,13 +128,13 @@ class Publication(unittest.TestCase):
                 list(dist.ARCHES),
             )
             self.assertEqual(client.items[TAG], client.items["develop"])
-        self.clients["forgia"].items[TAG] = b"different"
+        self.clients["pyewit"].items[TAG] = b"different"
         with self.assertRaisesRegex(RuntimeError, "conflict"):
             self.publish()
-        self.assertEqual(self.clients["forgia"].items[TAG], b"different")
+        self.assertEqual(self.clients["pyewit"].items[TAG], b"different")
 
     def test_interruption_then_retry(self):
-        client = self.clients["forgia"]
+        client = self.clients["pyewit"]
         client.fail = TAG
         with self.assertRaisesRegex(RuntimeError, "interrupted"):
             self.publish()
@@ -154,7 +154,7 @@ class Publication(unittest.TestCase):
 
     def test_newer_push(self):
         def changed():
-            if self.clients["forgia"].read(TAG):
+            if self.clients["pyewit"].read(TAG):
                 raise RuntimeError("superseded")
 
         with self.assertRaisesRegex(RuntimeError, "superseded"):
@@ -182,20 +182,20 @@ class Publication(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "metadata"):
             dist.bundle(self.root, "2" * 64)
         root = self.root / "arm64"
-        fixture(root, "amd64", "forgia")
+        fixture(root, "amd64", "pyewit")
         with self.assertRaisesRegex(RuntimeError, "platform"):
             dist.bundle(self.root, SHA)
-        fixture(root, "arm64", "forgia", b"modified")
+        fixture(root, "arm64", "pyewit", b"modified")
         with self.assertRaisesRegex(RuntimeError, "layer"):
             dist.bundle(self.root, SHA)
-        path = root / "forgia.tar"
+        path = root / "pyewit.tar"
         path.write_bytes(b"bad")
         with self.assertRaisesRegex(RuntimeError, "archive"):
             dist.bundle(self.root, SHA)
         path.unlink()
         with self.assertRaises(FileNotFoundError):
             dist.bundle(self.root, SHA)
-        del self.images["forgia"]
+        del self.images["pyewit"]
         with self.assertRaisesRegex(RuntimeError, "missing"):
             self.publish()
 
@@ -232,7 +232,7 @@ class Publication(unittest.TestCase):
 
     def test_no_redirect_or_false_confirmation(self):
         with patch("scripts.registry.request", return_value=(200, {}, b'{"token":""}')):
-            client = registry.Registry("forgia", "", "", lambda: None)
+            client = registry.Registry("pyewit", "", "", lambda: None)
         with (
             patch.object(
                 client,
@@ -275,7 +275,7 @@ class Publication(unittest.TestCase):
         for condition in [
             "!cancelled()",
             "github.event_name == 'push'",
-            "github.repository == 'FucinaLabs/forgIA'",
+            "github.repository == 'BeakyLabs/pyewit'",
             "github.ref == 'refs/heads/develop/0.3.0'",
             "github.event.repository.fork == false",
             "github.event.deleted == false",
@@ -283,7 +283,7 @@ class Publication(unittest.TestCase):
             "needs.select-cold.result == 'success'",
             "needs.select-cold.outputs.run == 'true' && needs.cold-setup-amd64.result == 'success'",
             "needs.select-cold.outputs.run == 'false' && needs.cold-setup-amd64.result == 'skipped'",
-            "group: forgia-ghcr-development",
+            "group: pyewit-ghcr-development",
             "cancel-in-progress: false",
         ]:
             self.assertIn(condition, publish)

@@ -1,32 +1,32 @@
 rules:
-  - id: forgia-go-insecure-tls
+  - id: pyewit-go-insecure-tls
     languages: [go]
     severity: ERROR
     message: TLS verification must remain enabled.
     pattern: 'tls.Config{..., InsecureSkipVerify: true, ...}'
-  - id: forgia-go-env-dump
+  - id: pyewit-go-env-dump
     languages: [go]
     severity: ERROR
     message: Do not print the process environment.
     pattern-either:
       - pattern: fmt.Println(..., os.Environ(), ...)
       - pattern: log.Print(..., os.Environ(), ...)
-  - id: forgia-go-command-review
+  - id: pyewit-go-command-review
     languages: [go]
     severity: WARNING
     message: Review subprocess inputs.
     pattern: exec.Command(...)
-  - id: forgia-python-shell
+  - id: pyewit-python-shell
     languages: [python]
     severity: ERROR
     message: Pass an argument vector without a shell.
     pattern: subprocess.$F(..., shell=True, ...)
-  - id: forgia-web-html
+  - id: pyewit-web-html
     languages: [typescript, javascript]
     severity: ERROR
     message: Render untrusted values as text.
     pattern: $E.innerHTML = $VALUE
-  - id: forgia-web-raw-template
+  - id: pyewit-web-raw-template
     languages: [generic]
     paths:
       include: ["*.vue"]

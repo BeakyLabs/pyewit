@@ -20,7 +20,7 @@ CONFIG = {
                 "proxy": {"aliases": ["edge-platform"]},
             }
         },
-        "forgia-migrator": {"networks": {"database": None}},
+        "pyewit-migrator": {"networks": {"database": None}},
         "postgres": {"networks": {"database": None}},
         "runner": {"networks": {"default": None}},
     },

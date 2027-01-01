@@ -1,4 +1,4 @@
-module github.com/FucinaLabs/forgIA
+module github.com/BeakyLabs/pyewit
 
 go 1.27.5
 

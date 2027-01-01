@@ -124,7 +124,7 @@ export async function lateImage(
   run: (events: Step[]) => Promise<void>,
 ) {
   const events: Step[] = [];
-  const mode = process.env.FORGIA_COVERAGE ? "coverage" : "normal";
+  const mode = process.env.PYEWIT_COVERAGE ? "coverage" : "normal";
   const path = "../reports/image-" + mode + "-" + operation + ".json";
   mkdirSync("../reports", { recursive: true });
   let complete = false;

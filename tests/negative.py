@@ -37,7 +37,7 @@ def secrets(root):
     command(root, "git", "add", ".gitleaks.toml")
     command(root, "git", "commit", "-qm", "base")
     base = command(root, "git", "rev-parse", "HEAD").strip()
-    sentinel = "FORGIA_TEST_MARKER_" + "Z" * 24
+    sentinel = "PYEWIT_TEST_MARKER_" + "Z" * 24
     sample = root / "probe.txt"
     sample.write_text(sentinel + "\n")
     command(root, "git", "add", "probe.txt")
@@ -47,7 +47,7 @@ def secrets(root):
         report = (root / f"reports/gitleaks-{mode}.json").read_text()
         if (
             sentinel in output + report
-            or json.loads(report)[0]["RuleID"] != "forgia-test-sentinel"
+            or json.loads(report)[0]["RuleID"] != "pyewit-test-sentinel"
         ):
             raise RuntimeError("secret gate or redaction failed")
 
@@ -126,7 +126,7 @@ issues:""",
     module.mkdir()
     original = (root / "go.mod").read_text()
     (module / "go.mod").write_text(
-        original.replace("github.com/FucinaLabs/forgIA", "example.invalid/unused")
+        original.replace("github.com/BeakyLabs/pyewit", "example.invalid/unused")
     )
     (root / "go.mod").write_text(
         original

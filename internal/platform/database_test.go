@@ -48,7 +48,7 @@ func connect(t *testing.T, cfg pq.Config, user, secret string) *sql.DB {
 		err := db.Close()
 		// The migration deliberately disconnects tenant backends. TLS can report
 		// the peer's close when pq sends Terminate on a still-idle socket.
-		if user == "forgia_1" || user == "forgia_2" {
+		if user == "pyewit_1" || user == "pyewit_2" {
 			if errors.Is(err, syscall.EPIPE) || errors.Is(err, syscall.ECONNRESET) {
 				return
 			}
@@ -89,17 +89,17 @@ func fixture(t *testing.T) *lab {
 	cfg, err := endpoint()
 	must(t, err)
 	role := func(name string) *sql.DB {
-		return connect(t, cfg, "forgia_"+name, os.Getenv("FORGIA_"+strings.ToUpper(name)+"_PASSWORD"))
+		return connect(t, cfg, "pyewit_"+name, os.Getenv("PYEWIT_"+strings.ToUpper(name)+"_PASSWORD"))
 	}
-	l := &lab{t: t, cfg: cfg, admin: connect(t, cfg, "postgres", os.Getenv("FORGIA_TEST_ADMIN")), app: role("app"), provision: role("provision"), scheduler: role("scheduler")}
+	l := &lab{t: t, cfg: cfg, admin: connect(t, cfg, "postgres", os.Getenv("PYEWIT_TEST_ADMIN")), app: role("app"), provision: role("provision"), scheduler: role("scheduler")}
 	l.store = Store{l.app, cfg}
 	return l
 }
 
 func (l *lab) migrate(g, o []string) error {
 	cfg := l.cfg
-	cfg.User = "forgia_migrator"
-	cfg.Password = os.Getenv("FORGIA_MIGRATOR_PASSWORD")
+	cfg.User = "pyewit_migrator"
+	cfg.Password = os.Getenv("PYEWIT_MIGRATOR_PASSWORD")
 	db := open(cfg)
 	defer func() { must(l.t, db.Close()) }()
 	conn, err := db.Conn(context.Background())
@@ -119,51 +119,51 @@ func (l *lab) success() {
 func (l *lab) login(id int) *sql.DB {
 	secret, err := login(context.Background(), l.app, int64(id))
 	must(l.t, err)
-	return connect(l.t, l.cfg, fmt.Sprint("forgia_", id), secret)
+	return connect(l.t, l.cfg, fmt.Sprint("pyewit_", id), secret)
 }
 
 func (l *lab) initialize() {
 	t := l.t
 	denied(t, check(l.app))
-	run(t, l.admin, "ALTER ROLE forgia_migrator NOCREATEROLE")
+	run(t, l.admin, "ALTER ROLE pyewit_migrator NOCREATEROLE")
 	denied(t, l.migrate(globalScripts, organizationScripts))
-	run(t, l.admin, "ALTER ROLE forgia_migrator CREATEROLE")
+	run(t, l.admin, "ALTER ROLE pyewit_migrator CREATEROLE")
 	// Block initial key publication, then resume the committed checkpoint.
 	t.Run("initialization", func(t *testing.T) {
-		t.Setenv("FORGIA_KEY_DIR", "")
+		t.Setenv("PYEWIT_KEY_DIR", "")
 		denied(t, l.migrate(globalScripts, organizationScripts))
 	})
-	expect(t, l.admin, "SELECT count(*) FROM forgia.organizations", 0)
-	run(t, l.admin, "ALTER TABLE forgia.installation ADD CONSTRAINT no_marker CHECK(key_check IS NULL)")
+	expect(t, l.admin, "SELECT count(*) FROM pyewit.organizations", 0)
+	run(t, l.admin, "ALTER TABLE pyewit.installation ADD CONSTRAINT no_marker CHECK(key_check IS NULL)")
 	denied(t, l.migrate(globalScripts, organizationScripts))
 	denied(t, check(l.app))
-	run(t, l.admin, "ALTER TABLE forgia.installation DROP CONSTRAINT no_marker")
+	run(t, l.admin, "ALTER TABLE pyewit.installation DROP CONSTRAINT no_marker")
 	l.success()
-	expect(t, l.admin, "SELECT count(*) FROM information_schema.columns WHERE table_schema='forgia' AND column_name IN ('secret','credential')", 0)
-	run(t, l.provision, "INSERT INTO forgia.organizations(id) VALUES(1),(2),(3); SELECT forgia.activate(1)")
-	run(t, l.provision, "SELECT forgia.activate(1); SELECT forgia.activate(2)")
+	expect(t, l.admin, "SELECT count(*) FROM information_schema.columns WHERE table_schema='pyewit' AND column_name IN ('secret','credential')", 0)
+	run(t, l.provision, "INSERT INTO pyewit.organizations(id) VALUES(1),(2),(3); SELECT pyewit.activate(1)")
+	run(t, l.provision, "SELECT pyewit.activate(1); SELECT pyewit.activate(2)")
 	l.concurrent(globalScripts, organizationScripts)
 	l.success()
 	expect(t, l.admin, "SELECT count(*) FROM org_1.history", 1)
-	expect(t, l.admin, "SELECT count(*) FROM forgia.organizations WHERE state='pending' AND id=3 AND sealed IS NULL AND to_regnamespace('org_3') IS NULL AND to_regrole('forgia_3') IS NULL", 1)
-	expect(t, l.app, "SELECT count(*) FROM forgia.directory WHERE state='ready'", 2)
+	expect(t, l.admin, "SELECT count(*) FROM pyewit.organizations WHERE state='pending' AND id=3 AND sealed IS NULL AND to_regnamespace('org_3') IS NULL AND to_regrole('pyewit_3') IS NULL", 1)
+	expect(t, l.app, "SELECT count(*) FROM pyewit.directory WHERE state='ready'", 2)
 }
 
 func (l *lab) privileges() {
 	t := l.t
-	forbidden(t, l.app, "SELECT * FROM forgia.organizations", "UPDATE forgia.installation SET compatible=true", "SELECT forgia.activate(3)", "SELECT * FROM org_1.identity")
-	forbidden(t, l.scheduler, "SELECT * FROM forgia.directory", "SELECT * FROM org_2.identity", "CREATE SCHEMA unsafe")
-	forbidden(t, l.provision, "UPDATE forgia.organizations SET state='ready'", "SELECT * FROM forgia.directory", "CREATE ROLE unsafe", "SELECT * FROM org_1.identity")
+	forbidden(t, l.app, "SELECT * FROM pyewit.organizations", "UPDATE pyewit.installation SET compatible=true", "SELECT pyewit.activate(3)", "SELECT * FROM org_1.identity")
+	forbidden(t, l.scheduler, "SELECT * FROM pyewit.directory", "SELECT * FROM org_2.identity", "CREATE SCHEMA unsafe")
+	forbidden(t, l.provision, "UPDATE pyewit.organizations SET state='ready'", "SELECT * FROM pyewit.directory", "CREATE ROLE unsafe", "SELECT * FROM org_1.identity")
 	for _, id := range []int{1, 2} {
-		run(t, l.admin, fmt.Sprintf("SET ROLE forgia_migrator; CREATE TABLE org_%[1]d.records(id int PRIMARY KEY,value int); GRANT SELECT,INSERT,UPDATE,DELETE ON org_%[1]d.records TO forgia_%[1]d; RESET ROLE", id))
+		run(t, l.admin, fmt.Sprintf("SET ROLE pyewit_migrator; CREATE TABLE org_%[1]d.records(id int PRIMARY KEY,value int); GRANT SELECT,INSERT,UPDATE,DELETE ON org_%[1]d.records TO pyewit_%[1]d; RESET ROLE", id))
 	}
 	// Existing own objects survive upgrades. Later objects receive no implicit rights.
 	l.success()
 	a, b := l.login(1), l.login(2)
-	run(t, l.admin, "SET ROLE forgia_migrator; CREATE TABLE org_1.private(id int); CREATE SEQUENCE org_2.private; RESET ROLE")
+	run(t, l.admin, "SET ROLE pyewit_migrator; CREATE TABLE org_1.private(id int); CREATE SEQUENCE org_2.private; RESET ROLE")
 	run(t, a, "INSERT INTO org_1.records VALUES (1,10)")
 	run(t, b, "INSERT INTO org_2.records VALUES (1,20)")
-	forbidden(t, a, "SELECT * FROM org_2.records", "DELETE FROM org_2.records", "SET ROLE forgia_2", "CREATE TEMP TABLE escape(id int)", "UPDATE org_1.identity SET organization_id=2", "SELECT * FROM org_1.history", "SELECT * FROM org_1.private", "SELECT * FROM forgia.directory")
+	forbidden(t, a, "SELECT * FROM org_2.records", "DELETE FROM org_2.records", "SET ROLE pyewit_2", "CREATE TEMP TABLE escape(id int)", "UPDATE org_1.identity SET organization_id=2", "SELECT * FROM org_1.history", "SELECT * FROM org_1.private", "SELECT * FROM pyewit.directory")
 	forbidden(t, b, "SELECT * FROM org_1.records", "INSERT INTO org_1.records VALUES(2,1)", "SELECT nextval('org_2.private')")
 	run(t, a, "SET search_path=org_2,pg_catalog")
 	forbidden(t, a, "UPDATE org_2.records SET value=0")
@@ -174,14 +174,14 @@ func (l *lab) privileges() {
 func (l *lab) unsafeGrants() {
 	t := l.t
 	for _, pair := range [][2]string{
-		{"GRANT USAGE ON SCHEMA org_2 TO forgia_1", "REVOKE USAGE ON SCHEMA org_2 FROM forgia_1"},
+		{"GRANT USAGE ON SCHEMA org_2 TO pyewit_1", "REVOKE USAGE ON SCHEMA org_2 FROM pyewit_1"},
 		{"GRANT SELECT ON org_1.records TO PUBLIC", "REVOKE SELECT ON org_1.records FROM PUBLIC"},
-		{"GRANT SELECT(id) ON org_1.records TO forgia_2", "REVOKE SELECT(id) ON org_1.records FROM forgia_2"},
-		{"GRANT pg_read_all_data TO forgia_1", "REVOKE pg_read_all_data FROM forgia_1"},
-		{"GRANT UPDATE ON org_1.identity TO forgia_1", "REVOKE UPDATE ON org_1.identity FROM forgia_1"},
-		{"GRANT INSERT(sealed) ON forgia.organizations TO forgia_provision", "REVOKE INSERT(sealed) ON forgia.organizations FROM forgia_provision"},
-		{"GRANT TEMP ON DATABASE forgia TO PUBLIC", "REVOKE TEMP ON DATABASE forgia FROM PUBLIC"},
-		{"ALTER DEFAULT PRIVILEGES FOR ROLE forgia_migrator GRANT SELECT ON TABLES TO PUBLIC", "ALTER DEFAULT PRIVILEGES FOR ROLE forgia_migrator REVOKE SELECT ON TABLES FROM PUBLIC"},
+		{"GRANT SELECT(id) ON org_1.records TO pyewit_2", "REVOKE SELECT(id) ON org_1.records FROM pyewit_2"},
+		{"GRANT pg_read_all_data TO pyewit_1", "REVOKE pg_read_all_data FROM pyewit_1"},
+		{"GRANT UPDATE ON org_1.identity TO pyewit_1", "REVOKE UPDATE ON org_1.identity FROM pyewit_1"},
+		{"GRANT INSERT(sealed) ON pyewit.organizations TO pyewit_provision", "REVOKE INSERT(sealed) ON pyewit.organizations FROM pyewit_provision"},
+		{"GRANT TEMP ON DATABASE pyewit TO PUBLIC", "REVOKE TEMP ON DATABASE pyewit FROM PUBLIC"},
+		{"ALTER DEFAULT PRIVILEGES FOR ROLE pyewit_migrator GRANT SELECT ON TABLES TO PUBLIC", "ALTER DEFAULT PRIVILEGES FOR ROLE pyewit_migrator REVOKE SELECT ON TABLES FROM PUBLIC"},
 	} {
 		run(t, l.admin, pair[0])
 		denied(t, check(l.app))
@@ -205,15 +205,15 @@ func (l *lab) transactions() {
 		return err
 	}))
 	expect(t, l.admin, "SELECT value FROM org_1.records", 10)
-	run(t, l.admin, "ALTER ROLE forgia_1 NOLOGIN")
+	run(t, l.admin, "ALTER ROLE pyewit_1 NOLOGIN")
 	denied(t, l.store.Within(ctx, 1, 1, fail))
 	l.success()
-	expect(t, l.app, "SELECT count(*) FROM forgia.directory WHERE state='failed' AND id=1", 1)
-	run(t, l.admin, "ALTER ROLE forgia_1 LOGIN")
+	expect(t, l.app, "SELECT count(*) FROM pyewit.directory WHERE state='failed' AND id=1", 1)
+	run(t, l.admin, "ALTER ROLE pyewit_1 LOGIN")
 	l.success()
-	run(t, l.admin, "REVOKE SELECT ON org_1.identity FROM forgia_1")
+	run(t, l.admin, "REVOKE SELECT ON org_1.identity FROM pyewit_1")
 	denied(t, l.store.Within(ctx, 1, 1, fail))
-	run(t, l.admin, "GRANT SELECT ON org_1.identity TO forgia_1; UPDATE org_1.identity SET organization_id=2")
+	run(t, l.admin, "GRANT SELECT ON org_1.identity TO pyewit_1; UPDATE org_1.identity SET organization_id=2")
 	denied(t, l.store.Within(ctx, 1, 1, fail))
 	run(t, l.admin, "UPDATE org_1.identity SET organization_id=1")
 	l.app.SetMaxOpenConns(1)
@@ -271,19 +271,19 @@ func TestPostgreSQL(t *testing.T) {
 func (l *lab) drift() {
 	t := l.t
 	l.rejectBundle(globalScripts, organizationScripts)
-	run(t, l.admin, "UPDATE forgia.history SET version=2 WHERE version=1")
+	run(t, l.admin, "UPDATE pyewit.history SET version=2 WHERE version=1")
 	denied(t, check(l.app))
 	l.unchanged(globalScripts, organizationScripts)
-	run(t, l.admin, "UPDATE forgia.history SET version=1 WHERE version=2")
-	run(t, l.admin, "UPDATE forgia.history SET checksum='fault' WHERE version=1")
+	run(t, l.admin, "UPDATE pyewit.history SET version=1 WHERE version=2")
+	run(t, l.admin, "UPDATE pyewit.history SET checksum='fault' WHERE version=1")
 	denied(t, check(l.app))
 	l.unchanged(globalScripts, organizationScripts)
-	_, err := l.admin.Exec("UPDATE forgia.history SET checksum=$1 WHERE version=1", checksums(globalScripts)[0])
+	_, err := l.admin.Exec("UPDATE pyewit.history SET checksum=$1 WHERE version=1", checksums(globalScripts)[0])
 	must(t, err)
 	a := l.login(1)
 	l.driftA(true)
 	l.success()
-	expect(t, l.app, "SELECT count(*) FROM forgia.directory WHERE id=1 AND state='failed' AND envelope IS NULL", 1)
+	expect(t, l.app, "SELECT count(*) FROM pyewit.directory WHERE id=1 AND state='failed' AND envelope IS NULL", 1)
 	denied(t, a.Ping())
 	denied(t, l.store.Within(context.Background(), 1, 1, nil))
 	must(t, l.store.Within(context.Background(), 2, 2, func(tx *sql.Tx) error {
@@ -309,7 +309,7 @@ func (l *lab) interruptAtSecond(global, tenant []string) {
 	var killed bool
 	for i := 0; i < 150 && !killed; i++ {
 		time.Sleep(20 * time.Millisecond)
-		must(t, l.admin.QueryRow("SELECT coalesce(bool_or(pg_terminate_backend(pid)),false) FROM pg_stat_activity WHERE usename='forgia_migrator' AND wait_event_type='Lock' AND wait_event='relation'").Scan(&killed))
+		must(t, l.admin.QueryRow("SELECT coalesce(bool_or(pg_terminate_backend(pid)),false) FROM pg_stat_activity WHERE usename='pyewit_migrator' AND wait_event_type='Lock' AND wait_event='relation'").Scan(&killed))
 	}
 	if !killed {
 		t.Fatal("did not interrupt migrator")
@@ -322,11 +322,11 @@ func (l *lab) interruptAtSecond(global, tenant []string) {
 func (l *lab) faults() {
 	t := l.t
 	// A broken directory and a failed final checkpoint are global errors.
-	run(t, l.admin, "ALTER TABLE forgia.organizations RENAME COLUMN state TO damaged")
+	run(t, l.admin, "ALTER TABLE pyewit.organizations RENAME COLUMN state TO damaged")
 	denied(t, l.migrate(globalScripts, organizationScripts))
-	run(t, l.admin, "ALTER TABLE forgia.organizations RENAME COLUMN damaged TO state; ALTER TABLE forgia.installation ADD CONSTRAINT unavailable CHECK (NOT compatible) NOT VALID")
+	run(t, l.admin, "ALTER TABLE pyewit.organizations RENAME COLUMN damaged TO state; ALTER TABLE pyewit.installation ADD CONSTRAINT unavailable CHECK (NOT compatible) NOT VALID")
 	denied(t, l.migrate(globalScripts, organizationScripts))
-	run(t, l.admin, "ALTER TABLE forgia.installation DROP CONSTRAINT unavailable; SET ROLE forgia_migrator; CREATE SCHEMA org_999; RESET ROLE")
+	run(t, l.admin, "ALTER TABLE pyewit.installation DROP CONSTRAINT unavailable; SET ROLE pyewit_migrator; CREATE SCHEMA org_999; RESET ROLE")
 	denied(t, l.migrate(globalScripts, organizationScripts))
 	denied(t, check(l.app))
 	run(t, l.admin, "DROP SCHEMA org_999")
@@ -358,7 +358,7 @@ func (l *lab) workload(count int, mixed bool) {
 		tasks <- i
 		if i%20 == 0 {
 			var n int
-			must(t, l.admin.QueryRow("SELECT count(*) FROM pg_stat_activity WHERE usename ~ '^forgia_[0-9]+$' AND state IN ('active','idle in transaction')").Scan(&n))
+			must(t, l.admin.QueryRow("SELECT count(*) FROM pg_stat_activity WHERE usename ~ '^pyewit_[0-9]+$' AND state IN ('active','idle in transaction')").Scan(&n))
 			peak = max(peak, n)
 		}
 	}
@@ -374,15 +374,15 @@ func (l *lab) benchmark() {
 	t := l.t
 	for _, count := range []int{100, 500, 1000} {
 		start := time.Now()
-		run(t, l.admin, fmt.Sprintf("INSERT INTO forgia.organizations(id,state) SELECT n,'activating' FROM generate_series(3,%d) n ON CONFLICT(id) DO UPDATE SET state='activating' WHERE organizations.state='pending'", count))
+		run(t, l.admin, fmt.Sprintf("INSERT INTO pyewit.organizations(id,state) SELECT n,'activating' FROM generate_series(3,%d) n ON CONFLICT(id) DO UPDATE SET state='activating' WHERE organizations.state='pending'", count))
 		l.success()
-		expect(t, l.app, "SELECT count(*) FROM forgia.directory WHERE state='ready'", count)
-		run(t, l.admin, fmt.Sprintf(`SET ROLE forgia_migrator;
+		expect(t, l.app, "SELECT count(*) FROM pyewit.directory WHERE state='ready'", count)
+		run(t, l.admin, fmt.Sprintf(`SET ROLE pyewit_migrator;
  DO $seed$ BEGIN FOR i IN 1..%d LOOP
  IF to_regclass('org_'||i||'.samples') IS NULL THEN
  EXECUTE format('CREATE TABLE org_%%s.samples(cycle int,step int,owner int,PRIMARY KEY(cycle,step))',i);
  EXECUTE format('INSERT INTO org_%%s.samples SELECT 0,j,%%s FROM generate_series(1,%%s) j',i,i,CASE WHEN i<=4 THEN 5000 ELSE 100 END);
- EXECUTE format('GRANT SELECT,INSERT ON org_%%s.samples TO forgia_%%s',i,i);
+ EXECUTE format('GRANT SELECT,INSERT ON org_%%s.samples TO pyewit_%%s',i,i);
  END IF;
  END LOOP; END $seed$; RESET ROLE`, count))
 		t.Logf("schemas=%d preparation=%v", count, time.Since(start))
@@ -399,11 +399,11 @@ func (l *lab) benchmark() {
 	}
 	run(t, l.admin, "UPDATE org_501.history SET checksum='fault' WHERE version=1")
 	l.success()
-	expect(t, l.app, "SELECT count(*) FROM forgia.directory WHERE state='ready'", 999)
+	expect(t, l.app, "SELECT count(*) FROM pyewit.directory WHERE state='ready'", 999)
 	_, err := l.admin.Exec("UPDATE org_501.history SET checksum=$1 WHERE version=1", checksums(organizationScripts)[0])
 	must(t, err)
 	l.success()
-	expect(t, l.app, "SELECT count(*) FROM forgia.directory WHERE state='ready'", 1000)
+	expect(t, l.app, "SELECT count(*) FROM pyewit.directory WHERE state='ready'", 1000)
 }
 
 func (l *lab) cycle(count, i int, mixed bool) error {

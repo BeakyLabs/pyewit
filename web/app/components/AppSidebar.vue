@@ -54,7 +54,7 @@ const label = computed(() =>
       <template #body
         ><dl class="ds-stack-field">
           <div
-            v-for="(value, name) in { ForgIA: version, Vue: vueVersion }"
+            v-for="(value, name) in { Pyewit: version, Vue: vueVersion }"
             :key="name"
             class="flex flex-wrap justify-between ds-gap-related"
           >

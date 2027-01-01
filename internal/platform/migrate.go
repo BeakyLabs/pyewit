@@ -102,8 +102,8 @@ var errSchema = errors.New("database migration blocked: check schema compatibili
 func checkpoint(global, tenant []string) string {
 	tenants := strings.Join(checksums(tenant), ",")
 	guard := fmt.Sprintf(bootstrap, strings.Join(checksums(global), ","), tenants)
-	return "SELECT pg_advisory_lock(724009);" + guard + batch("forgia", global) +
-		fmt.Sprintf("UPDATE forgia.installation SET compatible=false,global_version=%d,tenant_version='{%s}';", len(global), tenants)
+	return "SELECT pg_advisory_lock(724009);" + guard + batch("pyewit", global) +
+		fmt.Sprintf("UPDATE pyewit.installation SET compatible=false,global_version=%d,tenant_version='{%s}';", len(global), tenants)
 }
 
 // One physical session owns the lock until the short-lived migrator closes.
@@ -111,14 +111,14 @@ func checkpoint(global, tenant []string) string {
 func upgrade(conn *sql.Conn, global, tenant []string) error {
 	ctx := context.Background()
 	var ok int
-	if err := conn.QueryRowContext(ctx, isolation+" AND current_user='forgia_migrator'").Scan(&ok); err != nil {
+	if err := conn.QueryRowContext(ctx, isolation+" AND current_user='pyewit_migrator'").Scan(&ok); err != nil {
 		return errDatabase
 	}
 	if _, err := conn.ExecContext(ctx, checkpoint(global, tenant)); err != nil {
 		return errSchema
 	}
 	var ids pq.Int64Array
-	if err := conn.QueryRowContext(ctx, "SELECT array_agg(id ORDER BY id) FROM forgia.organizations WHERE state <> 'pending'").Scan(&ids); err != nil {
+	if err := conn.QueryRowContext(ctx, "SELECT array_agg(id ORDER BY id) FROM pyewit.organizations WHERE state <> 'pending'").Scan(&ids); err != nil {
 		return errDatabase
 	}
 	m, err := loadMaster(ctx, conn, ids)
@@ -140,7 +140,7 @@ func publish(conn *sql.Conn, global, tenant []string) error {
 		return errDatabase
 	}
 	defer rollback(tx)
-	if _, err := tx.ExecContext(ctx, "UPDATE forgia.installation SET compatible=true"); err != nil {
+	if _, err := tx.ExecContext(ctx, "UPDATE pyewit.installation SET compatible=true"); err != nil {
 		return errDatabase
 	}
 	if verify(tx, global, tenant) != nil {
@@ -153,7 +153,7 @@ func (m master) migrateOne(ctx context.Context, s session, id int64, scripts []s
 	var box []byte
 	var unfinished, reissue bool
 	var generation int64
-	if err := s.QueryRowContext(ctx, "SELECT isolating,reissue,generation,sealed FROM forgia.organizations WHERE id=$1", id).Scan(&unfinished, &reissue, &generation, &box); err != nil {
+	if err := s.QueryRowContext(ctx, "SELECT isolating,reissue,generation,sealed FROM pyewit.organizations WHERE id=$1", id).Scan(&unfinished, &reissue, &generation, &box); err != nil {
 		return errDatabase
 	}
 	if unfinished {
@@ -191,9 +191,9 @@ func applySchema(ctx context.Context, s session, id int64, scripts []string) err
  DO $validate$ BEGIN
  IF (SELECT organization_id FROM identity) IS DISTINCT FROM %d THEN RAISE EXCEPTION 'wrong organization'; END IF;
  END $validate$;
- GRANT USAGE ON SCHEMA org_%[1]d TO forgia_%[1]d;
- GRANT SELECT ON identity TO forgia_%[1]d;
- UPDATE forgia.organizations SET state='ready',reactivate=false WHERE id=%[1]d;`, id)
+ GRANT USAGE ON SCHEMA org_%[1]d TO pyewit_%[1]d;
+ GRANT SELECT ON identity TO pyewit_%[1]d;
+ UPDATE pyewit.organizations SET state='ready',reactivate=false WHERE id=%[1]d;`, id)
 	if _, err := s.ExecContext(ctx, sqlText); err == nil {
 		return nil
 	}

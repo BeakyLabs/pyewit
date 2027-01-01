@@ -35,15 +35,15 @@ func (l *lab) waitFor(query string) {
 
 func (l *lab) startServer() func() {
 	t := l.t
-	file := os.Getenv("FORGIA_TEST_SERVER")
+	file := os.Getenv("PYEWIT_TEST_SERVER")
 	if file == "" {
 		return func() {}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	t.Cleanup(cancel)
 	cmd := exec.CommandContext(ctx, file, "serve")
-	cmd.Env = []string{"FORGIA_WEB_ADDRESS=127.0.0.1:0", "FORGIA_DB_PASSWORD=" + os.Getenv("FORGIA_APP_PASSWORD")}
-	for _, key := range []string{"FORGIA_DB_ADDRESS", "FORGIA_DB_TLS", "FORGIA_DB_CA", "FORGIA_KEY_DIR", "OBSERVED", "GOCOVERDIR"} {
+	cmd.Env = []string{"PYEWIT_WEB_ADDRESS=127.0.0.1:0", "PYEWIT_DB_PASSWORD=" + os.Getenv("PYEWIT_APP_PASSWORD")}
+	for _, key := range []string{"PYEWIT_DB_ADDRESS", "PYEWIT_DB_TLS", "PYEWIT_DB_CA", "PYEWIT_KEY_DIR", "OBSERVED", "GOCOVERDIR"} {
 		if value, ok := os.LookupEnv(key); ok {
 			cmd.Env = append(cmd.Env, key+"="+value)
 		}
@@ -73,7 +73,7 @@ func (l *lab) suspendedWriter(ctx context.Context) func() {
 			return err
 		})
 	}()
-	l.waitFor("SELECT EXISTS(SELECT FROM pg_stat_activity WHERE usename='forgia_1' AND cardinality(pg_blocking_pids(pid))>0)")
+	l.waitFor("SELECT EXISTS(SELECT FROM pg_stat_activity WHERE usename='pyewit_1' AND cardinality(pg_blocking_pids(pid))>0)")
 	return func() {
 		must(t, lock.Commit())
 		denied(t, <-done)
@@ -155,8 +155,8 @@ func (l *lab) isolation() {
 	must(t, check(l.app))
 	shutdown := l.startServer()
 	defer shutdown()
-	expect(t, l.admin, "SELECT count(*) FROM pg_stat_activity WHERE usename='forgia_1'", 0)
-	expect(t, l.admin, "SELECT count(*) FROM pg_roles WHERE rolname='forgia_1' AND NOT rolcanlogin AND NOT pg_has_role('forgia_migrator',oid,'USAGE')", 1)
+	expect(t, l.admin, "SELECT count(*) FROM pg_stat_activity WHERE usename='pyewit_1'", 0)
+	expect(t, l.admin, "SELECT count(*) FROM pg_roles WHERE rolname='pyewit_1' AND NOT rolcanlogin AND NOT pg_has_role('pyewit_migrator',oid,'USAGE')", 1)
 	denied(t, a.Ping())
 	sessions()
 	writer()
@@ -180,8 +180,8 @@ func (l *lab) uncertain() {
 	l.driftA(true)
 	denied(t, l.migrate(globalScripts, organizationScripts))
 	denied(t, check(l.app))
-	expect(t, l.admin, "SELECT count(*) FROM pg_prepared_xacts WHERE owner='forgia_1'", 1)
-	expect(t, l.admin, "SELECT count(*) FROM forgia.organizations WHERE id=1 AND isolating", 1)
+	expect(t, l.admin, "SELECT count(*) FROM pg_prepared_xacts WHERE owner='pyewit_1'", 1)
+	expect(t, l.admin, "SELECT count(*) FROM pyewit.organizations WHERE id=1 AND isolating", 1)
 	denied(t, l.migrate(globalScripts, organizationScripts))
 	// Only the test coordinator knows this transaction must be rolled back.
 	run(t, l.admin, "ROLLBACK PREPARED 'tenant_pending'")
@@ -189,11 +189,11 @@ func (l *lab) uncertain() {
 	l.driftA(false)
 	l.success()
 	expect(t, l.admin, "SELECT value FROM org_1.records WHERE id=1", 11)
-	run(t, l.admin, "REVOKE ADMIN OPTION FOR forgia_1 FROM forgia_migrator")
+	run(t, l.admin, "REVOKE ADMIN OPTION FOR pyewit_1 FROM pyewit_migrator")
 	l.driftA(true)
 	denied(t, l.migrate(globalScripts, organizationScripts))
 	denied(t, check(l.app))
-	run(t, l.admin, "GRANT forgia_1 TO forgia_migrator WITH ADMIN TRUE, INHERIT FALSE, SET FALSE")
+	run(t, l.admin, "GRANT pyewit_1 TO pyewit_migrator WITH ADMIN TRUE, INHERIT FALSE, SET FALSE")
 	l.success()
 	l.driftA(false)
 	l.success()
@@ -205,10 +205,10 @@ func (l *lab) interruptedDrain() {
 	t := l.t
 	l.driftA(true)
 	// Hold confirmation after NOLOGIN commits. Exercise both timeout and loss.
-	run(t, l.admin, `SET ROLE forgia_migrator;
- CREATE FUNCTION forgia.pause_confirmation() RETURNS trigger LANGUAGE plpgsql AS $$
+	run(t, l.admin, `SET ROLE pyewit_migrator;
+ CREATE FUNCTION pyewit.pause_confirmation() RETURNS trigger LANGUAGE plpgsql AS $$
  BEGIN IF OLD.isolating AND NOT NEW.isolating THEN SET LOCAL lock_timeout='50ms'; PERFORM pg_advisory_xact_lock(724010); END IF; RETURN NEW; END $$;
- CREATE TRIGGER pause BEFORE UPDATE ON forgia.organizations FOR EACH ROW EXECUTE FUNCTION forgia.pause_confirmation(); RESET ROLE`)
+ CREATE TRIGGER pause BEFORE UPDATE ON pyewit.organizations FOR EACH ROW EXECUTE FUNCTION pyewit.pause_confirmation(); RESET ROLE`)
 	lock, err := l.admin.Begin()
 	must(t, err)
 	defer func() { _ = lock.Rollback() }()
@@ -216,17 +216,17 @@ func (l *lab) interruptedDrain() {
 	must(t, err)
 	denied(t, l.migrate(globalScripts, organizationScripts))
 	denied(t, check(l.app))
-	expect(t, l.admin, "SELECT count(*) FROM forgia.organizations WHERE isolating AND id=1", 1)
-	run(t, l.admin, "SET ROLE forgia_migrator; CREATE OR REPLACE FUNCTION forgia.pause_confirmation() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF OLD.isolating AND NOT NEW.isolating THEN PERFORM pg_advisory_xact_lock(724010); END IF; RETURN NEW; END $$; RESET ROLE")
+	expect(t, l.admin, "SELECT count(*) FROM pyewit.organizations WHERE isolating AND id=1", 1)
+	run(t, l.admin, "SET ROLE pyewit_migrator; CREATE OR REPLACE FUNCTION pyewit.pause_confirmation() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF OLD.isolating AND NOT NEW.isolating THEN PERFORM pg_advisory_xact_lock(724010); END IF; RETURN NEW; END $$; RESET ROLE")
 	done := make(chan error, 1)
 	go func() { done <- l.migrate(globalScripts, organizationScripts) }()
-	where := " FROM pg_stat_activity WHERE usename='forgia_migrator' AND wait_event='advisory'"
+	where := " FROM pg_stat_activity WHERE usename='pyewit_migrator' AND wait_event='advisory'"
 	l.waitFor(fmt.Sprintf("SELECT EXISTS(SELECT %s)", where))
 	run(t, l.admin, "SELECT pg_terminate_backend(pid,2000)"+where)
 	denied(t, <-done)
 	denied(t, check(l.app))
 	must(t, lock.Rollback())
-	run(t, l.admin, "DROP TRIGGER pause ON forgia.organizations; DROP FUNCTION forgia.pause_confirmation()")
+	run(t, l.admin, "DROP TRIGGER pause ON pyewit.organizations; DROP FUNCTION pyewit.pause_confirmation()")
 	l.driftA(false)
 	l.success()
 }

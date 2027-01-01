@@ -56,7 +56,7 @@ def check(directory, sha):
         field: worker[field] for field in ("driver", "buildkit", "worker", "exporter")
     }:
         raise ValueError("fixture builder differs from candidate")
-    verify_sites(directory, tested["forgia"]["id"])
+    verify_sites(directory, tested["pyewit"]["id"])
     for image, record in tested.items():
         verify_scanned(data("trivy-" + image), record)
     web = data("web-duplication")["statistics"]["total"]

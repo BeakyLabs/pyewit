@@ -12,14 +12,14 @@ from history import scan as history_scan
 from negative import command
 
 scan = partial(history_scan, case="merge-range")
-RULE = "forgia-test-sentinel"
+RULE = "pyewit-test-sentinel"
 
 
 def graph(root, base, location):
     """Two divergent parents, a merge, then a tip identical to the clean base."""
     tree = git(root, "rev-parse", base + "^{tree}")
     entries = git(root, "ls-tree", tree) + "\n"
-    marker = "FORGIA_TEST_MARKER_" + "Z" * 24
+    marker = "PYEWIT_TEST_MARKER_" + "Z" * 24
     expected = {}
 
     def commit(label, *parents):

@@ -74,8 +74,8 @@ export function useAppNotification() {
       close: { color: "neutral", variant: "ghost" },
       class:
         options.color === "error"
-          ? "forgia-notification forgia-notification-error"
-          : "forgia-notification",
+          ? "pyewit-notification pyewit-notification-error"
+          : "pyewit-notification",
     });
   }
   return { show, clear: toast.clear };

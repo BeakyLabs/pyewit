@@ -43,7 +43,7 @@ summary:focus-visible {
 }
 
 .ds-field:focus[aria-invalid="true"] {
-  outline-color: var(--forgia-danger);
+  outline-color: var(--pyewit-danger);
 }
 
 .ds-select-quiet {
@@ -54,7 +54,7 @@ summary:focus-visible {
 .ds-menu-trigger-arrow {
   display: inline-flex;
   align-items: center;
-  border-inline-start: var(--ds-border-width) solid var(--forgia-border-strong);
+  border-inline-start: var(--ds-border-width) solid var(--pyewit-border-strong);
   padding-inline-start: var(--ds-field);
 }
 
@@ -75,21 +75,21 @@ summary:focus-visible {
 }
 
 .ds-action-text:not(:disabled, [aria-disabled="true"]) {
-  color: var(--forgia-link);
+  color: var(--pyewit-link);
 }
 
 .ds-action-soft:not(:disabled, [aria-disabled="true"]) {
-  color: var(--forgia-link);
-  background: var(--forgia-accent-surface);
+  color: var(--pyewit-link);
+  background: var(--pyewit-accent-surface);
 }
 
 .ds-action-solid:not(:disabled, [aria-disabled="true"]) {
-  color: var(--forgia-on-primary);
-  background: var(--forgia-primary);
+  color: var(--pyewit-on-primary);
+  background: var(--pyewit-primary);
 }
 
 .ds-action-solid:not(:disabled, [aria-disabled="true"]):hover {
-  background: var(--forgia-primary-hover);
+  background: var(--pyewit-primary-hover);
 }
 
 .ds-badge {
@@ -102,22 +102,22 @@ summary:focus-visible {
 .ds-card,
 .ds-table {
   border-radius: var(--ds-radius-container);
-  border: var(--ds-border-width) solid var(--forgia-border);
+  border: var(--ds-border-width) solid var(--pyewit-border);
   box-shadow: none;
-  background: var(--forgia-panel);
+  background: var(--pyewit-panel);
 }
 
 .ds-table th {
   font-size: var(--ds-table-font-size);
   font-weight: var(--ds-table-font-weight);
-  background: var(--forgia-raised);
+  background: var(--pyewit-raised);
 }
 
 .ds-table th,
 .ds-table td {
   height: var(--ds-table-row-height);
   padding: var(--ds-cell-y) var(--ds-cell-x);
-  border-color: var(--forgia-border);
+  border-color: var(--pyewit-border);
 }
 
 .ds-table td {
@@ -200,20 +200,20 @@ summary:focus-visible {
   justify-content: flex-start;
   overflow-y: auto;
   background: transparent;
-  color: var(--forgia-text);
+  color: var(--pyewit-text);
   border-radius: 0;
   padding: var(--ds-field);
 }
 
 .ds-settings-nav [data-slot="indicator"] {
-  background: var(--forgia-selected);
+  background: var(--pyewit-selected);
   box-shadow: none;
 }
 
 .ds-settings-trigger {
   flex: 0 0 auto;
   justify-content: flex-start;
-  color: var(--forgia-text);
+  color: var(--pyewit-text);
 }
 
 .ds-settings-trigger[data-state="active"]::before {
@@ -221,12 +221,12 @@ summary:focus-visible {
 }
 
 .ds-settings-trigger[data-state="active"] {
-  color: var(--forgia-selected-text);
+  color: var(--pyewit-selected-text);
 }
 
 .ds-settings-trigger[data-state="inactive"]:hover {
   background: var(--ds-hover);
-  color: var(--forgia-text);
+  color: var(--pyewit-text);
 }
 
 .ds-settings-content {
@@ -244,7 +244,7 @@ summary:focus-visible {
 
   .ds-settings-nav {
     width: var(--ds-settings-nav-width);
-    border-inline-end: var(--ds-border-width) solid var(--forgia-border);
+    border-inline-end: var(--ds-border-width) solid var(--pyewit-border);
   }
 }
 
@@ -287,7 +287,7 @@ summary:focus-visible {
 }
 
 .ds-menu {
-  border: var(--ds-border-width) solid var(--forgia-border-strong);
+  border: var(--ds-border-width) solid var(--pyewit-border-strong);
   border-radius: var(--ds-radius-container);
   box-shadow: var(--ds-shadow-popover);
 }
@@ -307,11 +307,11 @@ summary:focus-visible {
   border-radius: var(--ds-radius-container);
   box-shadow: none;
   padding: 0;
-  border: var(--ds-border-width) solid var(--forgia-border);
+  border: var(--ds-border-width) solid var(--pyewit-border);
 }
 
 .ds-section-framed:not(.ds-section-has-heading) {
-  background: var(--forgia-panel);
+  background: var(--pyewit-panel);
   padding: var(--ds-card);
 }
 
@@ -331,7 +331,7 @@ summary:focus-visible {
   margin-inline: var(--ds-field);
   margin-block-end: var(--ds-field);
   border-radius: var(--ds-radius-container);
-  background: var(--forgia-panel);
+  background: var(--pyewit-panel);
   padding: var(--ds-card);
   padding-block-start: var(--ds-field);
 }
@@ -365,13 +365,13 @@ summary:focus-visible {
 }
 
 .ds-sidebar {
-  background: var(--forgia-sidebar);
-  color: var(--forgia-sidebar-text);
+  background: var(--pyewit-sidebar);
+  color: var(--pyewit-sidebar-text);
 
-  --forgia-muted: var(--forgia-sidebar-text);
-  --ds-focus: var(--forgia-sidebar-text);
-  --ui-text: var(--forgia-sidebar-text);
-  --ui-text-muted: var(--forgia-sidebar-text);
+  --pyewit-muted: var(--pyewit-sidebar-text);
+  --ds-focus: var(--pyewit-sidebar-text);
+  --ui-text: var(--pyewit-sidebar-text);
+  --ui-text-muted: var(--pyewit-sidebar-text);
 }
 
 .ds-tabs-equal [data-slot="list"] {
@@ -394,7 +394,7 @@ summary:focus-visible {
 
 .ds-sidebar nav [aria-current="page"] {
   background: transparent;
-  color: var(--forgia-sidebar-text);
+  color: var(--pyewit-sidebar-text);
   font-weight: 600;
 }
 
@@ -402,25 +402,25 @@ summary:focus-visible {
   background: linear-gradient(
     155deg,
     color-mix(in srgb, var(--ds-brand-ember) 50%, transparent) 0%,
-    color-mix(in srgb, var(--forgia-primary) 50%, transparent) 62%
+    color-mix(in srgb, var(--pyewit-primary) 50%, transparent) 62%
   );
   box-sizing: content-box;
   padding: var(--ds-space-unit);
   margin: calc(var(--ds-space-unit) * -1);
   border-radius: var(--ds-radius-small);
-  color: var(--forgia-sidebar-text);
+  color: var(--pyewit-sidebar-text);
 }
 
 .ds-sidebar nav [aria-current="page"]:focus-visible {
-  outline-color: var(--forgia-sidebar-text);
+  outline-color: var(--pyewit-sidebar-text);
 }
 
 .ds-sidebar nav [data-slot="base"]:not([aria-current="page"]) {
-  color: var(--forgia-muted);
+  color: var(--pyewit-muted);
 }
 
 .ds-sidebar nav [data-slot="base"]:not([aria-current="page"]):hover {
-  color: var(--forgia-sidebar-text);
+  color: var(--pyewit-sidebar-text);
 }
 
 .ds-sidebar nav [aria-current="page"]:hover {
@@ -436,8 +436,8 @@ summary:focus-visible {
   inset: 0;
   z-index: var(--ds-auth-background-z-index);
   background-image:
-    radial-gradient(ellipse at 20% 20%, var(--forgia-primary), transparent 62%),
-    radial-gradient(ellipse at 80% 80%, var(--forgia-primary), transparent 62%),
+    radial-gradient(ellipse at 20% 20%, var(--pyewit-primary), transparent 62%),
+    radial-gradient(ellipse at 80% 80%, var(--pyewit-primary), transparent 62%),
     url("/brand/auth-background.jpg?v=2");
   background-position: center;
   background-repeat: no-repeat;
@@ -456,25 +456,25 @@ summary:focus-visible {
 
 .ds-preview {
   min-width: 0;
-  color: var(--forgia-text);
-  background: var(--forgia-bg);
+  color: var(--pyewit-text);
+  background: var(--pyewit-bg);
   font-size: var(--ds-body);
   line-height: var(--ds-line);
-  border: var(--ds-border-width) solid var(--forgia-border);
+  border: var(--ds-border-width) solid var(--pyewit-border);
   border-radius: var(--ds-radius-container);
   padding: var(--ds-card);
 }
 
 .ds-preview-nav {
-  background: var(--forgia-sidebar);
-  color: var(--forgia-sidebar-text);
+  background: var(--pyewit-sidebar);
+  color: var(--pyewit-sidebar-text);
   border-radius: var(--ds-radius-control);
   padding: var(--ds-card);
 }
 
 .ds-preview-selected {
-  background: var(--forgia-selected);
-  color: var(--forgia-selected-text);
+  background: var(--pyewit-selected);
+  color: var(--pyewit-selected-text);
   border-radius: var(--ds-radius-control);
   padding: calc(var(--ds-space-unit) * 2);
 }
@@ -483,39 +483,39 @@ summary:focus-visible {
   width: var(--ds-swatch-width);
   height: var(--ds-swatch-height);
   border-radius: var(--ds-radius-full);
-  border: var(--ds-border-width) solid var(--forgia-border);
+  border: var(--ds-border-width) solid var(--pyewit-border);
 }
 
-.forgia-notification {
-  background: var(--forgia-panel);
-  color: var(--forgia-text);
-  border: var(--ds-border-width) solid var(--forgia-border);
+.pyewit-notification {
+  background: var(--pyewit-panel);
+  color: var(--pyewit-text);
+  border: var(--ds-border-width) solid var(--pyewit-border);
   box-shadow: var(--ds-shadow-popover);
 }
 
-.forgia-notification [data-slot="title"],
-.forgia-notification [data-slot="description"] {
+.pyewit-notification [data-slot="title"],
+.pyewit-notification [data-slot="description"] {
   overflow-wrap: anywhere;
 }
 
-.forgia-notification-error [data-slot="title"],
-.forgia-notification-error [data-slot="description"] {
+.pyewit-notification-error [data-slot="title"],
+.pyewit-notification-error [data-slot="description"] {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
   overflow: hidden;
 }
 
-.forgia-alert {
-  background: var(--ds-status-bg, var(--forgia-panel));
-  color: var(--ds-status-text, var(--forgia-text));
+.pyewit-alert {
+  background: var(--ds-status-bg, var(--pyewit-panel));
+  color: var(--ds-status-text, var(--pyewit-text));
 
-  --tw-ring-color: var(--ds-status-border, var(--forgia-border));
+  --tw-ring-color: var(--ds-status-border, var(--pyewit-border));
 }
 
-.forgia-alert [data-slot="icon"],
-.forgia-alert [data-slot="title"],
-.forgia-alert [data-slot="description"] {
+.pyewit-alert [data-slot="icon"],
+.pyewit-alert [data-slot="title"],
+.pyewit-alert [data-slot="description"] {
   color: inherit;
 }
 
@@ -569,20 +569,20 @@ summary:focus-visible {
   background-image: linear-gradient(
     155deg,
     var(--ds-brand-ember) 0%,
-    var(--forgia-primary) 62%
+    var(--pyewit-primary) 62%
   );
   filter: saturate(1.25) contrast(1.1);
   mask: url("/brand/mark.svg?v=2") center / contain no-repeat;
 }
 
-a[aria-label^="ForgIA — Vai alla panoramica"] > span:last-child {
+a[aria-label^="Pyewit — Vai alla panoramica"] > span:last-child {
   transform: translateY(2px);
 }
 
 .ds-color-input {
   width: var(--ds-control-height);
   height: var(--ds-control-height);
-  border: var(--ds-border-width) solid var(--forgia-border-strong);
+  border: var(--ds-border-width) solid var(--pyewit-border-strong);
   border-radius: var(--ds-radius-control);
   padding: var(--ds-space-unit);
   background: transparent;
@@ -644,7 +644,7 @@ a[aria-label^="ForgIA — Vai alla panoramica"] > span:last-child {
 
 .ds-theme-preview-stat {
   min-width: 0;
-  border: var(--ds-border-width) solid var(--forgia-border);
+  border: var(--ds-border-width) solid var(--pyewit-border);
   border-radius: var(--ds-radius-control);
   padding: var(--ds-field);
 }
@@ -655,8 +655,8 @@ a[aria-label^="ForgIA — Vai alla panoramica"] > span:last-child {
   align-items: center;
   gap: calc(var(--ds-space-unit) * 2);
   padding-inline-end: calc(var(--ds-space-unit) * 2);
-  border-inline-end: var(--ds-border-width) solid var(--forgia-border-strong);
-  color: var(--forgia-muted);
+  border-inline-end: var(--ds-border-width) solid var(--pyewit-border-strong);
+  color: var(--pyewit-muted);
 }
 
 .ds-inline-link {
@@ -685,13 +685,13 @@ a[aria-label^="ForgIA — Vai alla panoramica"] > span:last-child {
 
 @media (hover: hover) and (pointer: fine) {
   .ds-link:not(:disabled, [aria-disabled="true"]):hover {
-    color: var(--forgia-link);
+    color: var(--pyewit-link);
   }
 
   .ds-link.ds-text-muted:not(:disabled, [aria-disabled="true"]):hover,
   .ds-link.ds-text-link:not(:disabled, [aria-disabled="true"]):hover,
   .ds-link.ds-action-text:not(:disabled, [aria-disabled="true"]):hover {
-    color: var(--forgia-text);
+    color: var(--pyewit-text);
   }
 }
 
@@ -705,9 +705,9 @@ a[aria-label^="ForgIA — Vai alla panoramica"] > span:last-child {
   height: 1.05rem;
   padding-inline: 0.22rem;
   border-radius: var(--ds-radius-small);
-  border: var(--ds-border-width) solid var(--forgia-border-strong);
-  background-color: var(--forgia-raised);
-  color: var(--forgia-text);
+  border: var(--ds-border-width) solid var(--pyewit-border-strong);
+  background-color: var(--pyewit-raised);
+  color: var(--pyewit-text);
   font-size: 0.65rem;
   font-weight: 500;
   line-height: 1;
@@ -717,8 +717,8 @@ a[aria-label^="ForgIA — Vai alla panoramica"] > span:last-child {
 
 .ds-sidebar .ds-shortcut-badge {
   background-color: var(--ds-nav-hover);
-  color: var(--forgia-sidebar-text);
-  border-color: var(--forgia-border-strong);
+  color: var(--pyewit-sidebar-text);
+  border-color: var(--pyewit-border-strong);
 }
 
 .ds-shortcut-icon {

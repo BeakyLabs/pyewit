@@ -27,7 +27,7 @@ type master struct {
 }
 
 func (m master) path() string {
-	return filepath.Join(os.Getenv("FORGIA_KEY_DIR"), fmt.Sprintf("%s.%d.key", m.installation, m.version))
+	return filepath.Join(os.Getenv("PYEWIT_KEY_DIR"), fmt.Sprintf("%s.%d.key", m.installation, m.version))
 }
 
 func randomBytes(n int) []byte {
@@ -57,7 +57,7 @@ func derive(key []byte, label string) []byte {
 }
 
 func (m master) prepareKey(create bool) error {
-	if !filepath.IsAbs(os.Getenv("FORGIA_KEY_DIR")) {
+	if !filepath.IsAbs(os.Getenv("PYEWIT_KEY_DIR")) {
 		return errDatabase
 	}
 	if !create && !m.validStorage(false) {
@@ -85,20 +85,20 @@ func (m *master) load(create bool) error {
 		return errDatabase
 	}
 	label := fmt.Sprintf("%s/%d", m.installation, m.version)
-	check := derive(key, "forgia/key-check/"+label)
+	check := derive(key, "pyewit/key-check/"+label)
 	if !create && !hmac.Equal(check, m.proof) {
 		return errDatabase
 	}
 	m.proof = check
 	// A SHA-256 MAC is always a valid AES-256 key. The standard library
 	// random-nonce constructor accepts the resulting AES block unconditionally.
-	block, _ := aes.NewCipher(derive(key, "forgia/sql-login/"+label))
+	block, _ := aes.NewCipher(derive(key, "pyewit/sql-login/"+label))
 	m.aead, _ = cipher.NewGCMWithRandomNonce(block)
 	return nil
 }
 
 func (m master) binding(id, generation int64) []byte {
-	return fmt.Appendf(nil, "forgia/login/%s/%d/%d/forgia_%d/%d", m.installation, m.version, id, id, generation)
+	return fmt.Appendf(nil, "pyewit/login/%s/%d/%d/pyewit_%d/%d", m.installation, m.version, id, id, generation)
 }
 
 func (m master) seal(id, generation int64, password []byte) []byte {
@@ -119,7 +119,7 @@ func verifier(password string) string {
 	return "SCRAM-SHA-256$4096:" + encode(salt) + "$" + encode(stored[:]) + ":" + encode(derive(salted, "Server Key"))
 }
 
-const metadata = "SELECT installation_id,key_version,key_check FROM forgia.installation"
+const metadata = "SELECT installation_id,key_version,key_check FROM pyewit.installation"
 
 func (m *master) read(ctx context.Context, s session) error {
 	return s.QueryRowContext(ctx, metadata).Scan(&m.installation, &m.version, &m.proof)
@@ -130,7 +130,7 @@ func login(ctx context.Context, s session, id int64) (string, error) {
 	var sealed []byte
 	var generation int64
 	err := s.QueryRowContext(ctx, `SELECT installation_id,key_version,key_check,generation,envelope
- FROM forgia.installation CROSS JOIN forgia.directory WHERE id=$1 AND state='ready' AND NOT suspended`, id).Scan(&m.installation, &m.version, &m.proof, &generation, &sealed)
+ FROM pyewit.installation CROSS JOIN pyewit.directory WHERE id=$1 AND state='ready' AND NOT suspended`, id).Scan(&m.installation, &m.version, &m.proof, &generation, &sealed)
 	if err != nil || m.load(false) != nil {
 		return "", errDatabase
 	}

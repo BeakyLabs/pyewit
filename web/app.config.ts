@@ -1,11 +1,11 @@
 export default {
   ui: {
-    colors: { primary: "forgia", neutral: "slate" },
+    colors: { primary: "pyewit", neutral: "slate" },
     tabs: {
       defaultVariants: { variant: "pill", color: "neutral" },
       slots: {
-        list: "gap-2 bg-[var(--forgia-raised)] p-1",
-        trigger: "forgia-tab cursor-pointer",
+        list: "gap-2 bg-[var(--pyewit-raised)] p-1",
+        trigger: "pyewit-tab cursor-pointer",
       },
       variants: {
         size: { md: { trigger: "ds-tab ds-control" } },
@@ -14,16 +14,16 @@ export default {
         {
           variant: "pill",
           class: {
-            indicator: "bg-[var(--forgia-panel)] ring-1 ring-default",
+            indicator: "bg-[var(--pyewit-panel)] ring-1 ring-default",
             trigger:
-              "data-[state=active]:text-highlighted in-[[data-slot=list]:not(:has([data-slot=indicator]))]:data-[state=active]:before:bg-[var(--forgia-panel)]",
+              "data-[state=active]:text-highlighted in-[[data-slot=list]:not(:has([data-slot=indicator]))]:data-[state=active]:before:bg-[var(--pyewit-panel)]",
           },
         },
       ],
     },
     button: {
       slots: {
-        base: "forgia-action ds-control cursor-pointer disabled:cursor-not-allowed",
+        base: "pyewit-action ds-control cursor-pointer disabled:cursor-not-allowed",
       },
       compoundVariants: [
         {
@@ -66,43 +66,43 @@ export default {
     },
     input: {
       slots: {
-        base: "forgia-field ds-field ring-[var(--forgia-border-strong)]",
+        base: "pyewit-field ds-field ring-[var(--pyewit-border-strong)]",
       },
-      variants: { variant: { outline: "bg-[var(--forgia-input)]" } },
+      variants: { variant: { outline: "bg-[var(--pyewit-input)]" } },
     },
     select: {
       slots: {
         value: "min-w-0 flex-1 text-start",
         placeholder: "text-start",
-        base: "forgia-field ds-field cursor-pointer ring-[var(--forgia-border-strong)]",
-        item: "forgia-menu-item ds-menu-item",
+        base: "pyewit-field ds-field cursor-pointer ring-[var(--pyewit-border-strong)]",
+        item: "pyewit-menu-item ds-menu-item",
         content: "ds-menu",
       },
-      variants: { variant: { outline: "bg-[var(--forgia-input)]" } },
+      variants: { variant: { outline: "bg-[var(--pyewit-input)]" } },
     },
     selectMenu: {
       slots: {
         value: "min-w-0 flex-1 text-start",
-        base: "forgia-field ds-field cursor-pointer ring-[var(--forgia-border-strong)]",
-        item: "forgia-menu-item ds-menu-item",
+        base: "pyewit-field ds-field cursor-pointer ring-[var(--pyewit-border-strong)]",
+        item: "pyewit-menu-item ds-menu-item",
         content: "ds-menu",
       },
-      variants: { variant: { outline: "bg-[var(--forgia-input)]" } },
+      variants: { variant: { outline: "bg-[var(--pyewit-input)]" } },
     },
     textarea: {
-      slots: { base: "forgia-field ds-field" },
-      variants: { variant: { outline: "bg-[var(--forgia-input)]" } },
+      slots: { base: "pyewit-field ds-field" },
+      variants: { variant: { outline: "bg-[var(--pyewit-input)]" } },
     },
     dropdownMenu: {
       slots: {
-        item: "forgia-menu-item ds-menu-item cursor-pointer",
+        item: "pyewit-menu-item ds-menu-item cursor-pointer",
         content: "ds-menu",
       },
     },
     contextMenu: {
       slots: {
         content: "ds-menu",
-        item: "forgia-menu-item ds-menu-item cursor-pointer",
+        item: "pyewit-menu-item ds-menu-item cursor-pointer",
       },
     },
     checkbox: { slots: { base: "ds-choice", root: "ds-choice-row" } },
@@ -127,7 +127,7 @@ export default {
     tooltip: { slots: { content: "ds-menu h-auto ds-py-micro ds-px-related" } },
     table: { slots: { root: "ds-table" } },
     alert: {
-      slots: { root: "forgia-alert" },
+      slots: { root: "pyewit-alert" },
       compoundVariants: [
         ...(["success", "warning", "error", "info"] as const).map((color) => ({
           color,
@@ -139,7 +139,7 @@ export default {
       slots: {
         root: "ds-card",
       },
-      variants: { variant: { outline: { root: "bg-[var(--forgia-panel)]" } } },
+      variants: { variant: { outline: { root: "bg-[var(--pyewit-panel)]" } } },
     },
   },
 };

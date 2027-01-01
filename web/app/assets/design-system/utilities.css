@@ -432,39 +432,39 @@
 }
 
 @utility ds-text-muted {
-  color: var(--forgia-muted);
+  color: var(--pyewit-muted);
 }
 
 @utility ds-text-primary {
-  color: var(--forgia-text);
+  color: var(--pyewit-text);
 }
 
 @utility ds-text-link {
-  color: var(--forgia-link);
+  color: var(--pyewit-link);
 }
 
 @utility ds-bg-canvas {
-  background-color: var(--forgia-bg);
+  background-color: var(--pyewit-bg);
 }
 
 @utility ds-bg-surface {
-  background-color: var(--forgia-panel);
+  background-color: var(--pyewit-panel);
 }
 
 @utility ds-bg-elevated {
-  background-color: var(--forgia-raised);
+  background-color: var(--pyewit-raised);
 }
 
 @utility ds-bg-subtle {
-  background-color: var(--forgia-panel);
+  background-color: var(--pyewit-panel);
 }
 
 @utility ds-bg-accent {
-  background-color: var(--forgia-primary);
+  background-color: var(--pyewit-primary);
 }
 
 @utility ds-bg-accent-subtle {
-  background-color: var(--forgia-accent-surface);
+  background-color: var(--pyewit-accent-surface);
 }
 
 @utility ds-bg-image {
@@ -472,7 +472,7 @@
 }
 
 @utility ds-border {
-  border-color: var(--forgia-border);
+  border-color: var(--pyewit-border);
 }
 
 @utility ds-border-active {
@@ -485,23 +485,23 @@
 }
 
 @utility ds-nav-bg {
-  background: var(--forgia-sidebar);
+  background: var(--pyewit-sidebar);
 }
 
 @utility ds-nav-text {
-  color: var(--forgia-sidebar-text);
+  color: var(--pyewit-sidebar-text);
 }
 
 @utility ds-text-success {
-  color: var(--forgia-success);
+  color: var(--pyewit-success);
 }
 
 @utility ds-text-warning {
-  color: var(--forgia-warning);
+  color: var(--pyewit-warning);
 }
 
 @utility ds-text-danger {
-  color: var(--forgia-danger);
+  color: var(--pyewit-danger);
 }
 
 @utility ds-sidebar-width {
@@ -623,7 +623,7 @@
 }
 
 @utility ds-nav-muted {
-  color: var(--forgia-sidebar-text);
+  color: var(--pyewit-sidebar-text);
 }
 
 @utility ds-column-name-wide {

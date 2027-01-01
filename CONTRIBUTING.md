@@ -1,4 +1,4 @@
-# Contributing to ForgIA
+# Contributing to Pyewit
 
 ## Development setup
 
@@ -33,7 +33,7 @@ The observer verifies both published tips and hook status, saves a small result 
 ### Tool lifecycle
 
 - `scripts/tools.sh` installs the same locked tools for setup and CI. The Go version must match `go.mod`. SHA-256 checks precede extraction of Go and release assets. Go installs the pinned govulncheck module with checksum verification. The installer checks the embedded module version and checksum. It records local fingerprints for the Go distribution and tools. Protect your home and installation receipts.
-- `scripts/env.sh` selects the matching bundle and checks integrity and versions before use. Tools live in `~/.local/share/forgia/<key>`. Build, module and lint caches use `~/.cache/forgia/<key>`. The key includes Linux architecture, Go version and the lock digest. Verified downloads are reused by architecture and digest. Keep these directories outside the checkout.
+- `scripts/env.sh` selects the matching bundle and checks integrity and versions before use. Tools live in `~/.local/share/pyewit/<key>`. Build, module and lint caches use `~/.cache/pyewit/<key>`. The key includes Linux architecture, Go version and the lock digest. Verified downloads are reused by architecture and digest. Keep these directories outside the checkout.
 - Run `scripts/doctor.sh` for diagnostics. After a lock update run `scripts/setup.sh` again. If a check reports damage, move the indicated bundle or cached asset aside, review the cause and repeat setup. Missing tools and failed checks block the operation. Setup needs network access for uncached assets and Go modules. Hooks never install tools. Go toolchain switching, module fetching and VCS downloads are disabled during local checks. Run setup again after module changes. It downloads the pinned PostgreSQL driver from the Go module proxy and checks the module cache. Git transport, the full security preflight, vulnerability databases and container image pulls can require network access.
 - To retire a worktree, `scripts/setup.sh --remove` removes only the hook activation owned by this setup. It retains existing hook paths, the Git worktree extension and shared downloads. Use the paths printed by doctor to retire a specific bundle and its matching cache only after all checkouts using that key have been retired. Never delete the shared parent directory to remove a single version.
 
@@ -43,7 +43,7 @@ The observer verifies both published tips and hook status, saves a small result 
 scripts/quality.sh quick
 scripts/quality.sh intermediate
 . ./scripts/env.sh
-forgia_web_env
+pyewit_web_env
 web/node_modules/.bin/playwright install chromium --only-shell
 scripts/quality.sh preflight
 python3 -B tests/environment.py
@@ -79,7 +79,7 @@ The full preflight requires rootful Docker Engine on Linux with reachability fro
 
 ```sh
 . ./scripts/env.sh
-forgia_env quick
+pyewit_env quick
 python3 -B tests/postgres.py
 ```
 
@@ -127,13 +127,13 @@ An unexpected subprocess result in a probe is reported as a bounded JSON record 
 
 ## Browser preview
 
-Use the verified setup above. Node 24.16.0 and the dependencies from `web/package-lock.json` are development tools. The installer verifies the Node archive for the current architecture and runs npm ci with lifecycle scripts disabled. The per-user web bundle under `~/.local/share/forgia/web-*` is keyed by the archive digest, manifest and lock. A worktree-local symlink selects the dependency tree. Checks verify file fingerprints and symlink targets. Nuxt UI writes templates to the ignored `web/.nuxt-ui` in the current checkout. Run setup again after dependency changes. Before removing an old cache, verify that no other checkout links to it. Removing hooks leaves the cache and other worktrees intact.
+Use the verified setup above. Node 24.16.0 and the dependencies from `web/package-lock.json` are development tools. The installer verifies the Node archive for the current architecture and runs npm ci with lifecycle scripts disabled. The per-user web bundle under `~/.local/share/pyewit/web-*` is keyed by the archive digest, manifest and lock. A worktree-local symlink selects the dependency tree. Checks verify file fingerprints and symlink targets. Nuxt UI writes templates to the ignored `web/.nuxt-ui` in the current checkout. Run setup again after dependency changes. Before removing an old cache, verify that no other checkout links to it. Removing hooks leaves the cache and other worktrees intact.
 
 From the repository root run the following in a fresh shell. Use a private browser profile and synthetic data.
 
 ```sh
 . ./scripts/env.sh
-forgia_web_env
+pyewit_web_env
 cd web
 npm run lab
 python3 -m http.server 39188 --bind 127.0.0.1 --directory dist-lab
@@ -161,7 +161,7 @@ Compose tests build an independent `local-fixture` image for each role with the 
 
 For `full`, `platform` and `platform-external-db`, preflight checks the live site both before and after the image switch. Each check uses the current container address, compares every published file with the local bundle and checks denied paths and security headers. Inspect `reports/site-<package>-first.json` and `reports/site-<package>-final.json` for the stage, image ID, user, public directory and file modes, ownership, hashes and HTTP statuses. File and request keys are SHA-256 hashes of the URL path including its leading slash. For example, use `printf %s / | sha256sum` for the home page. A successful health check alone cannot certify the bundle.
 
-Only a push to `FucinaLabs/forgIA` on `develop/0.3.0` can publish. Restrict changes to this branch, workflows and package write access to trusted maintainers. Require review before integrating external contributions. Allow the repository's Actions token to write the four development packages. Check organization rules for Actions and package creation, repository links and permissions on existing packages. [GitHub Container Registry](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry) starts new packages private by default. An administrator must review and enable public visibility for each before anonymous pulls. Do not expose private images, supply a personal token, or configure a deployment webhook.
+Only a push to `BeakyLabs/pyewit` on `develop/0.3.0` can publish. Restrict changes to this branch, workflows and package write access to trusted maintainers. Require review before integrating external contributions. Allow the repository's Actions token to write the four development packages. Check organization rules for Actions and package creation, repository links and permissions on existing packages. [GitHub Container Registry](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry) starts new packages private by default. An administrator must review and enable public visibility for each before anonymous pulls. Do not expose private images, supply a personal token, or configure a deployment webhook.
 
 Quality runs native Linux amd64 and arm64 preflights on eligible pushes. Both must pass the full checks including the environment test. The additional fresh x64 test must pass when selected. The selector itself must succeed. PRs, forks, schedules, manual runs and other branches have no publication job. Only the final job requests package write access. It downloads artifacts of the same run and attempt, checks the tested image IDs, SHA, roles, architectures and layer digests and creates OCI indexes without executing artifacts. The ephemeral token goes to GitHub and GHCR only. The summary records the source, index and native manifest digests. The [operator guide](CONFIGURATION.md#verify-and-recover-an-update) describes how to confirm the running version.
 

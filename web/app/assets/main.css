@@ -9,8 +9,8 @@
 @layer base {
   :root {
     font-family: var(--font-sans);
-    color: var(--forgia-text);
-    background: var(--forgia-bg);
+    color: var(--pyewit-text);
+    background: var(--pyewit-bg);
     font-synthesis: none;
     font-size: 100%;
     line-height: var(--ds-line);
@@ -48,17 +48,17 @@
 }
 
 /* Shared interaction feedback never changes layout or replaces focus/error states. */
-.forgia-action,
-.forgia-tab,
-.forgia-field,
-.forgia-menu-item {
+.pyewit-action,
+.pyewit-tab,
+.pyewit-field,
+.pyewit-menu-item {
   transition-property: background-color, border-color, color, box-shadow;
   transition-duration: var(--ds-motion-default);
   transition-timing-function: var(--ds-easing);
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .forgia-menu-item:not(
+  .pyewit-menu-item:not(
       :disabled,
       [data-disabled],
       [aria-disabled="true"]
@@ -66,12 +66,12 @@
     background-color: color-mix(in srgb, currentcolor 10%, transparent);
   }
 
-  .forgia-tab:not(:disabled, [data-state="active"]):hover {
+  .pyewit-tab:not(:disabled, [data-state="active"]):hover {
     background-color: color-mix(in srgb, currentcolor 8%, transparent);
   }
 
-  .forgia-action:not(.ds-link, :disabled, [aria-disabled="true"]):hover,
-  .forgia-tab:not(
+  .pyewit-action:not(.ds-link, :disabled, [aria-disabled="true"]):hover,
+  .pyewit-tab:not(
       .ds-settings-trigger,
       :disabled,
       [aria-disabled="true"]
@@ -80,15 +80,15 @@
       color-mix(in srgb, currentcolor 22%, transparent);
   }
 
-  .ds-sidebar .forgia-tab:not(:disabled, [data-state="active"]):hover {
+  .ds-sidebar .pyewit-tab:not(:disabled, [data-state="active"]):hover {
     background-color: color-mix(in srgb, currentcolor 8%, transparent);
   }
 
-  .forgia-action:not(.ds-link, :disabled, [aria-disabled="true"]):hover {
+  .pyewit-action:not(.ds-link, :disabled, [aria-disabled="true"]):hover {
     box-shadow: none;
   }
 
-  .forgia-field:not(
+  .pyewit-field:not(
       :disabled,
       [aria-disabled="true"],
       [readonly],
@@ -96,17 +96,17 @@
       :focus,
       :focus-visible
     ):hover {
-    --tw-ring-color: var(--forgia-primary);
+    --tw-ring-color: var(--pyewit-primary);
 
     background-color: color-mix(
       in srgb,
-      var(--forgia-input) 94%,
-      var(--forgia-primary)
+      var(--pyewit-input) 94%,
+      var(--pyewit-primary)
     );
   }
 }
 
-.forgia-menu-item:not([data-disabled]):is(
+.pyewit-menu-item:not([data-disabled]):is(
     [data-highlighted],
     [data-state="open"],
     :focus-visible

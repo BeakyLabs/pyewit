@@ -8,7 +8,7 @@ finish() {
   code=$?
   trap - EXIT
   if [ "$code" -ne 0 ]; then
-    printf 'forgia-stage=%s\n' "$stage" >&2
+    printf 'pyewit-stage=%s\n' "$stage" >&2
   fi
   stamp="reports/quality-$mode"
   printf '%s %s %s\n' "$(git rev-parse --verify HEAD 2>/dev/null || echo unknown)" "$stage" "$code" >"$stamp.$$.tmp"
@@ -18,8 +18,8 @@ finish() {
 trap finish EXIT
 . ./scripts/env.sh
 case "$1" in
-  preflight) forgia_env check ;;
-  *) forgia_env quick ;;
+  preflight) pyewit_env check ;;
+  *) pyewit_env quick ;;
 esac
 export PYTHONDONTWRITEBYTECODE=1
 quick() {
@@ -47,7 +47,7 @@ quick() {
   stage=duplication
   python3 tests/metrics.py --quick
   stage=web
-  forgia_web_env
+  pyewit_web_env
   (cd web && npm run check)
 }
 
@@ -92,8 +92,8 @@ case "${1:-}" in
     python3 tests/negative.py
     stage=merge
     python3 tests/merge_scan.py
-    export FORGIA_IMAGE_PREFIX="localhost/forgia-test-$(python3 -c 'import secrets; print(secrets.token_hex(8))')"
-    export FORGIA_VERSION=0.3.0
+    export PYEWIT_IMAGE_PREFIX="localhost/pyewit-test-$(python3 -c 'import secrets; print(secrets.token_hex(8))')"
+    export PYEWIT_VERSION=0.3.0
     stage=images
     scripts/images.sh --double
     python3 -m scripts.distribution check reports
@@ -105,9 +105,9 @@ case "${1:-}" in
     python3 -m scripts.distribution check reports
     stage=reports
     python3 tests/reports.py
-    if [ -n "${FORGIA_IMAGE_OUTPUT:-}" ]; then
+    if [ -n "${PYEWIT_IMAGE_OUTPUT:-}" ]; then
       stage=package
-      python3 -m scripts.distribution pack "$FORGIA_IMAGE_OUTPUT"
+      python3 -m scripts.distribution pack "$PYEWIT_IMAGE_OUTPUT"
     fi
     ;;
 esac

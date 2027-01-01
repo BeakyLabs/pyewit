@@ -7,7 +7,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/FucinaLabs/forgIA/internal/platform"
+	"github.com/BeakyLabs/pyewit/internal/platform"
 )
 
 func main() {

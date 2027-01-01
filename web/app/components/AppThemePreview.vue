@@ -19,8 +19,8 @@ const variables = computed<Record<string, string>>(() => ({
 }));
 const adjusted = computed(
   () =>
-    variables.value["--forgia-link"] !== props.theme.accent ||
-    variables.value["--forgia-selected"] !== props.theme.selected,
+    variables.value["--pyewit-link"] !== props.theme.accent ||
+    variables.value["--pyewit-selected"] !== props.theme.selected,
 );
 </script>
 <template>
@@ -31,7 +31,7 @@ const adjusted = computed(
   >
     <div class="ds-theme-preview-layout">
       <div class="ds-preview-nav ds-stack-field ds-type-metadata">
-        <p class="ds-font-semibold">ForgIA</p>
+        <p class="ds-font-semibold">Pyewit</p>
         <p class="ds-preview-selected">{{ tx("Panoramica") }}</p>
         <p>{{ tx("Progetti") }}</p>
         <p>{{ tx("Integrazioni") }}</p>

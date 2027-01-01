@@ -1,17 +1,17 @@
 /* Primary static tokens. Resolved palettes/density are generated from shared/appearance. */
 @theme static {
   --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
-  --color-forgia-50: #effbf7;
-  --color-forgia-100: #d8f4e9;
-  --color-forgia-200: #b2e9d6;
-  --color-forgia-300: #8adbc5;
-  --color-forgia-400: #52c4a5;
-  --color-forgia-500: #2ba587;
-  --color-forgia-600: #1d856d;
-  --color-forgia-700: #176b58;
-  --color-forgia-800: #155546;
-  --color-forgia-900: #13463b;
-  --color-forgia-950: #082820;
+  --color-pyewit-50: #effbf7;
+  --color-pyewit-100: #d8f4e9;
+  --color-pyewit-200: #b2e9d6;
+  --color-pyewit-300: #8adbc5;
+  --color-pyewit-400: #52c4a5;
+  --color-pyewit-500: #2ba587;
+  --color-pyewit-600: #1d856d;
+  --color-pyewit-700: #176b58;
+  --color-pyewit-800: #155546;
+  --color-pyewit-900: #13463b;
+  --color-pyewit-950: #082820;
 }
 
 :root {
@@ -51,9 +51,9 @@
   --ds-section-gap: var(--ds-gap);
   --ds-control-height: var(--ds-control);
   --ds-table-row-height: var(--ds-row);
-  --forgia-radius-control: var(--ds-radius-control);
-  --forgia-radius-panel: var(--ds-radius-container);
-  --forgia-shadow: var(--ds-shadow-dialog);
+  --pyewit-radius-control: var(--ds-radius-control);
+  --pyewit-radius-panel: var(--ds-radius-container);
+  --pyewit-shadow: var(--ds-shadow-dialog);
   --ds-type-metadata-font-size: 0.75rem;
   --ds-type-metadata-line-height: 1.125rem;
   --ds-type-component-font-size: 1rem;
@@ -96,16 +96,16 @@
 }
 
 [data-palette="custom"] aside {
-  --forgia-input: var(--forgia-sidebar);
-  --ui-bg: var(--forgia-sidebar);
-  --ui-bg-elevated: var(--forgia-sidebar);
-  --ui-text: var(--forgia-sidebar-text);
-  --ui-text-highlighted: var(--forgia-sidebar-text);
-  --ui-text-toned: var(--forgia-sidebar-text);
-  --ui-text-muted: var(--forgia-sidebar-text);
-  --forgia-link: var(--forgia-sidebar-link);
+  --pyewit-input: var(--pyewit-sidebar);
+  --ui-bg: var(--pyewit-sidebar);
+  --ui-bg-elevated: var(--pyewit-sidebar);
+  --ui-text: var(--pyewit-sidebar-text);
+  --ui-text-highlighted: var(--pyewit-sidebar-text);
+  --ui-text-toned: var(--pyewit-sidebar-text);
+  --ui-text-muted: var(--pyewit-sidebar-text);
+  --pyewit-link: var(--pyewit-sidebar-link);
 
-  color: var(--forgia-sidebar-text);
+  color: var(--pyewit-sidebar-text);
 }
 
 @media (pointer: coarse) {
@@ -135,21 +135,21 @@
 
 :root,
 .ds-preview {
-  --ui-primary: var(--forgia-primary);
-  --ui-error: var(--forgia-danger);
-  --ui-success: var(--forgia-success);
-  --ui-warning: var(--forgia-warning);
+  --ui-primary: var(--pyewit-primary);
+  --ui-error: var(--pyewit-danger);
+  --ui-success: var(--pyewit-success);
+  --ui-warning: var(--pyewit-warning);
   --ui-info: var(--ds-info-text);
-  --ui-text: var(--forgia-text);
-  --ui-text-highlighted: var(--forgia-text);
-  --ui-text-muted: var(--forgia-muted);
-  --ui-text-toned: var(--forgia-muted);
+  --ui-text: var(--pyewit-text);
+  --ui-text-highlighted: var(--pyewit-text);
+  --ui-text-muted: var(--pyewit-muted);
+  --ui-text-toned: var(--pyewit-muted);
   --ui-text-dimmed: var(--ds-placeholder);
-  --ui-text-inverted: var(--forgia-on-primary);
-  --ui-bg: var(--forgia-bg);
-  --ui-bg-muted: var(--forgia-panel);
-  --ui-bg-elevated: var(--forgia-raised);
-  --ui-border: var(--forgia-border);
-  --ui-border-accented: var(--forgia-border-strong);
+  --ui-text-inverted: var(--pyewit-on-primary);
+  --ui-bg: var(--pyewit-bg);
+  --ui-bg-muted: var(--pyewit-panel);
+  --ui-bg-elevated: var(--pyewit-raised);
+  --ui-border: var(--pyewit-border);
+  --ui-border-accented: var(--pyewit-border-strong);
   --ui-radius: var(--ds-radius-small);
 }

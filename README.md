@@ -1,12 +1,14 @@
-# ForgIA 0.3.0 • Development preview
+# Pyewit 0.3.0 • Development preview
 
-> **In development.** This preview is for testing only. For the previous implementation, see [ForgIA 0.2.0 on `develop/0.2.0`](https://github.com/FucinaLabs/forgIA/tree/develop/0.2.0).
+> **In development.** This preview is for testing only. For the previous implementation, see [the historical source on `develop/0.2.0`](https://github.com/BeakyLabs/pyewit/tree/develop/0.2.0).
 
-ForgIA currently provides four foreground processes and six Docker Compose packages for testing installation and shutdown on Linux. Each service validates its settings, reports startup and waits for SIGTERM or SIGINT. Platform requires PostgreSQL. Its temporary migrator initializes the installation and updates isolated organization schemas before startup. See [database setup and recovery](CONFIGURATION.md#postgresql). Platform serves the initial web interface with theme, density and language preferences. Authentication, worker execution and node registration remain unavailable.
+Pyewit currently provides four foreground processes and six Docker Compose packages for testing installation and shutdown on Linux. Each service validates its settings, reports startup and waits for SIGTERM or SIGINT. Platform requires PostgreSQL. Its temporary migrator initializes the installation and updates isolated organization schemas before startup. See [database setup and recovery](CONFIGURATION.md#postgresql). Platform serves the initial web interface with theme, density and language preferences. Authentication, worker execution and node registration remain unavailable.
 
 ## Install from a published development build
 
-Choose [one Compose file](CONFIGURATION.md) from this branch. Docker Engine and Compose v2.24+ can run it on Linux amd64 or arm64 without the source tree or development tools. First confirm that all four packages for the desired commit are public and verified. Set `FORGIA_VERSION` to `0.3.0-dev.<full commit>`. The exact default `0.3.0` is reserved for a future release. For all three Web packages choose a unique `FORGIA_PROXY_NETWORK` and follow [proxy setup](CONFIGURATION.md#proxy-network). Only set `FORGIA_PROXY_EXTERNAL=true` for an existing dedicated network. For a fresh `platform.yaml` or `full.yaml` also provide a new private `FORGIA_POSTGRES_PASSWORD`. Start with synthetic data only. See [Coolify and manual updates](CONFIGURATION.md#coolify-and-manual-updates) for the Git-based installation and the `develop` alias.
+Use a new, dedicated Pyewit installation. Do not reuse another product’s volumes, credentials or configuration. The repository and registry paths below are targets until publication has been independently verified.
+
+Choose [one Compose file](CONFIGURATION.md) from this branch. Docker Engine and Compose v2.24+ can run it on Linux amd64 or arm64 without the source tree or development tools. First confirm that all four packages for the desired commit are public and verified. Set `PYEWIT_VERSION` to `0.3.0-dev.<full commit>`. The exact default `0.3.0` is reserved for a future release. For all three Web packages choose a unique `PYEWIT_PROXY_NETWORK` and follow [proxy setup](CONFIGURATION.md#proxy-network). Only set `PYEWIT_PROXY_EXTERNAL=true` for an existing dedicated network. For a fresh `platform.yaml` or `full.yaml` also provide a new private `PYEWIT_POSTGRES_PASSWORD`. Start with synthetic data only. See [Coolify and manual updates](CONFIGURATION.md#coolify-and-manual-updates) for the Git-based installation and the `develop` alias.
 
 ## Run a local node
 
@@ -15,15 +17,15 @@ Install Docker Engine with Compose v2.24 or newer. The local image build uses th
 ```sh
 scripts/tools.sh
 . ./scripts/env.sh
-forgia_env quick
-export FORGIA_IMAGE_PREFIX=localhost/forgia-preview
-export FORGIA_VERSION=0.3.0
+pyewit_env quick
+export PYEWIT_IMAGE_PREFIX=localhost/pyewit-preview
+export PYEWIT_VERSION=0.3.0
 scripts/images.sh
-docker compose -p forgia-preview -f compose/node.yaml up --pull never -d
-docker compose -p forgia-preview -f compose/node.yaml logs
-docker compose -p forgia-preview -f compose/node.yaml restart
-docker compose -p forgia-preview -f compose/node.yaml stop
-docker compose -p forgia-preview -f compose/node.yaml down
+docker compose -p pyewit-preview -f compose/node.yaml up --pull never -d
+docker compose -p pyewit-preview -f compose/node.yaml logs
+docker compose -p pyewit-preview -f compose/node.yaml restart
+docker compose -p pyewit-preview -f compose/node.yaml stop
+docker compose -p pyewit-preview -f compose/node.yaml down
 ```
 
 Expect `started (process only)` for gateway, runner and sandboxmanager. Check the logs after stopping to see `stopped`. The containers expose no ports. The node example mounts no host paths or Docker socket. Choose a unique project name on a shared daemon. The example keeps project volumes.

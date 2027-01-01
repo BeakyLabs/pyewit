@@ -7,13 +7,13 @@ import subprocess
 from pathlib import Path
 
 SETTINGS = {
-    "platform": {"FORGIA_DB_ADDRESS": "[::1]:5432"},
+    "platform": {"PYEWIT_DB_ADDRESS": "[::1]:5432"},
     "gateway": {
-        "FORGIA_GATEWAY_DATA": "/test/db",
-        "FORGIA_GATEWAY_KEY_FILE": "/test/key",
+        "PYEWIT_GATEWAY_DATA": "/test/db",
+        "PYEWIT_GATEWAY_KEY_FILE": "/test/key",
     },
-    "runner": {"FORGIA_RUNNER_DATA": "/test/runner"},
-    "sandboxmanager": {"FORGIA_SANDBOX_ROOT": "/test/sandboxes"},
+    "runner": {"PYEWIT_RUNNER_DATA": "/test/runner"},
+    "sandboxmanager": {"PYEWIT_SANDBOX_ROOT": "/test/sandboxes"},
 }
 
 
@@ -107,7 +107,7 @@ def lifecycle(binary, role, env):
                 check_site(host, int(port))
                 subprocess.run(
                     [binary, "health"],
-                    env=env | {"FORGIA_WEB_ADDRESS": ":" + port},
+                    env=env | {"PYEWIT_WEB_ADDRESS": ":" + port},
                     check=True,
                     timeout=5,
                 )
@@ -133,15 +133,15 @@ def exercise(directory, extra=None):
             reject(
                 binary,
                 ["serve"],
-                env | {"FORGIA_DB_TLS": "disable"},
-                "FORGIA_DB_PASSWORD",
+                env | {"PYEWIT_DB_TLS": "disable"},
+                "PYEWIT_DB_PASSWORD",
             )
-            reject(binary, ["health"], env | {"FORGIA_WEB_ADDRESS": ":0"}, "not ready")
-            reject(binary, ["migrate"], env, "FORGIA_DB_PASSWORD")
+            reject(binary, ["health"], env | {"PYEWIT_WEB_ADDRESS": ":0"}, "not ready")
+            reject(binary, ["migrate"], env, "PYEWIT_DB_PASSWORD")
             reject(
                 binary,
                 ["serve"],
-                env | {"FORGIA_DB_PASSWORD_FILE": "/absent"},
+                env | {"PYEWIT_DB_PASSWORD_FILE": "/absent"},
                 "database",
             )
         else:
@@ -157,8 +157,8 @@ def exercise(directory, extra=None):
         reject(
             directory / "platform",
             ["serve"],
-            (extra or {}) | {"FORGIA_DB_ADDRESS": endpoint},
-            "FORGIA_DB_ADDRESS",
+            (extra or {}) | {"PYEWIT_DB_ADDRESS": endpoint},
+            "PYEWIT_DB_ADDRESS",
         )
 
 

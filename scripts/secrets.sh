@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 . ./scripts/env.sh
-forgia_env secrets
+pyewit_env secrets
 mkdir -p reports
 scan() {
   gitleaks "$@" --config .gitleaks.toml --redact=100 --ignore-gitleaks-allow --no-banner \
