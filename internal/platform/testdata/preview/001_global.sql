@@ -10,7 +10,7 @@ INSERT INTO installation VALUES(true,false,NULL);
 -- Provisioning reserves metadata and requests activation without caller-supplied SQL.
 CREATE FUNCTION activate(target bigint) RETURNS void
  LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog
- AS 'UPDATE forgia.organizations SET state = ''activating'' WHERE id = target AND state = ''pending''';
-GRANT USAGE ON SCHEMA forgia TO forgia_provision, forgia_app;
-GRANT INSERT(id) ON organizations TO forgia_provision;
-GRANT EXECUTE ON FUNCTION activate(bigint) TO forgia_provision;
+ AS 'UPDATE pyewit.organizations SET state = ''activating'' WHERE id = target AND state = ''pending''';
+GRANT USAGE ON SCHEMA pyewit TO pyewit_provision, pyewit_app;
+GRANT INSERT(id) ON organizations TO pyewit_provision;
+GRANT EXECUTE ON FUNCTION activate(bigint) TO pyewit_provision;

@@ -3,7 +3,7 @@
 LOCK TABLE organizations IN ACCESS EXCLUSIVE MODE;
 legacy_holds := ARRAY(
  SELECT id FROM organizations WHERE secret IS NOT NULL AND (
-   has_schema_privilege('forgia_'||id,'org_'||id,'USAGE') IS DISTINCT FROM (state='ready')
+   has_schema_privilege('pyewit_'||id,'org_'||id,'USAGE') IS DISTINCT FROM (state='ready')
    OR (state='ready' AND (isolating OR reactivate))
  )
 );

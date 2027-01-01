@@ -29,6 +29,9 @@ quick() {
   git diff --cached --check
   stage=format
   python3 scripts/packages.py
+  stage=identity
+  python3 -B scripts/identity.py --index
+  stage=format
   unformatted=$(gofmt -l cmd internal scripts)
   test -z "$unformatted" || { echo "Run gofmt"; exit 1; }
   stage=modules
@@ -54,6 +57,8 @@ quick() {
 intermediate() {
   stage=outgoing
   scripts/secrets.sh outgoing "${1:-origin/develop/0.2.0}" "${2:-HEAD}"
+  stage=identity
+  python3 -B scripts/identity.py --commit "${2:-HEAD}"
   quick
   stage=go-test
   go test -count=1 ./...

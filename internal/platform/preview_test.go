@@ -16,9 +16,7 @@ var previews embed.FS
 func (l *lab) previewScript(name string) string {
 	data, err := previews.ReadFile("testdata/preview/" + name + ".sql")
 	must(l.t, err)
-	// Keep the archived SQL byte-identical. Only the disposable negative fixture
-	// uses the names of the isolated database created for this test.
-	return strings.ReplaceAll(string(data), "forgia", "pyewit")
+	return string(data)
 }
 
 // Reconstruct only the old test boundary. The original owner created the

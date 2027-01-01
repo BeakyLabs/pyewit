@@ -10,10 +10,10 @@ DO $legacy$
 DECLARE item record;
 BEGIN
  FOR item IN SELECT id,state FROM organizations WHERE secret IS NOT NULL LOOP
-   UPDATE organizations SET reactivate=(SELECT rolcanlogin FROM pg_roles WHERE rolname='forgia_'||item.id),
+   UPDATE organizations SET reactivate=(SELECT rolcanlogin FROM pg_roles WHERE rolname='pyewit_'||item.id),
      state='failed',isolating=true WHERE id=item.id;
-   EXECUTE format('ALTER ROLE forgia_%s NOLOGIN PASSWORD NULL',item.id);
-   EXECUTE format('REVOKE ALL ON SCHEMA org_%s FROM forgia_%s',item.id,item.id);
+   EXECUTE format('ALTER ROLE pyewit_%s NOLOGIN PASSWORD NULL',item.id);
+   EXECUTE format('REVOKE ALL ON SCHEMA org_%s FROM pyewit_%s',item.id,item.id);
  END LOOP;
 END
 $legacy$;
@@ -22,23 +22,23 @@ ALTER TABLE organizations DROP COLUMN secret;
 CREATE VIEW directory AS
  SELECT id,state,CASE WHEN state='ready' AND NOT suspended THEN sealed END AS envelope,
  generation,isolating,suspended FROM organizations WHERE (SELECT compatible FROM installation);
-GRANT SELECT ON directory TO forgia_app;
+GRANT SELECT ON directory TO pyewit_app;
 
 -- Caller supplies only an authenticated envelope and a salted SCRAM verifier.
 CREATE FUNCTION install_login(target bigint, prior bigint, payload bytea, verifier text)
 RETURNS void LANGUAGE plpgsql SET search_path=pg_catalog AS $login$
 DECLARE
- account name := 'forgia_'||target;
+ account name := 'pyewit_'||target;
  tenant name := 'org_'||target;
- entry forgia.organizations;
+ entry pyewit.organizations;
 BEGIN
- SELECT * INTO STRICT entry FROM forgia.organizations WHERE id=target FOR UPDATE;
+ SELECT * INTO STRICT entry FROM pyewit.organizations WHERE id=target FOR UPDATE;
  IF entry.isolating OR entry.generation<>prior OR entry.state NOT IN ('activating','failed') THEN
    RAISE EXCEPTION 'login transition refused';
  END IF;
  IF to_regrole(account) IS NULL AND to_regnamespace(tenant) IS NULL AND prior=0 THEN
    EXECUTE format('CREATE ROLE %I NOLOGIN NOINHERIT',account);
-   EXECUTE format('GRANT CONNECT ON DATABASE forgia TO %I',account);
+   EXECUTE format('GRANT CONNECT ON DATABASE pyewit TO %I',account);
    EXECUTE format('CREATE SCHEMA %I',tenant);
    EXECUTE format('CREATE TABLE %I.history(version int PRIMARY KEY, checksum text NOT NULL)',tenant);
    entry.reactivate:=true;
@@ -46,7 +46,7 @@ BEGIN
    RAISE EXCEPTION 'login conflict';
  END IF;
  EXECUTE format('ALTER ROLE %I PASSWORD %L',account,verifier);
- UPDATE forgia.organizations SET sealed=payload,generation=prior+1,reissue=false,
+ UPDATE pyewit.organizations SET sealed=payload,generation=prior+1,reissue=false,
    state='failed',reactivate=entry.reactivate WHERE id=target;
 END
 $login$;

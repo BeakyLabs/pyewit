@@ -10,11 +10,11 @@ ELSE
  BEGIN
   FOR item IN
    UPDATE organizations SET suspended=true, state='failed', isolating=true,
-    reactivate=reactivate OR (SELECT rolcanlogin FROM pg_roles WHERE rolname='forgia_'||id)
+    reactivate=reactivate OR (SELECT rolcanlogin FROM pg_roles WHERE rolname='pyewit_'||id)
    WHERE state IN ('ready','failed') RETURNING id
   LOOP
-   EXECUTE format('ALTER ROLE forgia_%s NOLOGIN',item.id);
-   EXECUTE format('REVOKE ALL ON SCHEMA org_%s FROM forgia_%s',item.id,item.id);
+   EXECUTE format('ALTER ROLE pyewit_%s NOLOGIN',item.id);
+   EXECUTE format('REVOKE ALL ON SCHEMA org_%s FROM pyewit_%s',item.id,item.id);
   END LOOP;
  END;
 END IF;
