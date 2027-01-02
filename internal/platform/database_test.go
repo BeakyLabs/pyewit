@@ -91,6 +91,9 @@ func fixture(t *testing.T) *lab {
 	role := func(name string) *sql.DB {
 		return connect(t, cfg, "pyewit_"+name, os.Getenv("PYEWIT_"+strings.ToUpper(name)+"_PASSWORD"))
 	}
+	if *scenario != "previews" {
+		must(t, os.WriteFile(master{}.path(), randomBytes(32), 0400))
+	}
 	l := &lab{t: t, cfg: cfg, admin: connect(t, cfg, "postgres", os.Getenv("PYEWIT_TEST_ADMIN")), app: role("app"), provision: role("provision"), scheduler: role("scheduler")}
 	l.store = Store{l.app, cfg}
 	return l

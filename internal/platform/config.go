@@ -87,5 +87,10 @@ func Migrate() error {
 		return errDatabase
 	}
 	defer release(conn)
+	var m master
+	ctx := context.Background()
+	if m.read(ctx, conn) != nil || m.load(false) != nil {
+		return errDatabase
+	}
 	return upgrade(conn, globalScripts, organizationScripts)
 }

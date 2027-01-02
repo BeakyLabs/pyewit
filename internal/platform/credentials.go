@@ -17,7 +17,7 @@ import (
 	"syscall"
 )
 
-// Files are outside the data volume. The migrator writes new versions only.
+// The ordinary process and the migrator see only the current key.
 // Neither the key nor the login password is sent in SQL statements or arguments.
 type master struct {
 	installation string
@@ -27,7 +27,7 @@ type master struct {
 }
 
 func (m master) path() string {
-	return filepath.Join(os.Getenv("PYEWIT_KEY_DIR"), fmt.Sprintf("%s.%d.key", m.installation, m.version))
+	return filepath.Join(os.Getenv("PYEWIT_KEY_DIR"), "platform.key")
 }
 
 func randomBytes(n int) []byte {
@@ -36,45 +36,15 @@ func randomBytes(n int) []byte {
 	return data
 }
 
-func createKey(path string) error {
-	dir, err := os.Open(filepath.Dir(path))
-	if err != nil {
-		return err
-	}
-	defer release(dir)
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0400)
-	if err != nil {
-		return err
-	}
-	_, writeErr := file.Write(randomBytes(32))
-	return errors.Join(writeErr, file.Sync(), file.Close(), dir.Sync())
-}
-
 func derive(key []byte, label string) []byte {
 	mac := hmac.New(sha256.New, key)
 	mac.Write([]byte(label))
 	return mac.Sum(nil)
 }
 
-func (m master) prepareKey(create bool) error {
-	if !filepath.IsAbs(os.Getenv("PYEWIT_KEY_DIR")) {
+func (m *master) load(enroll bool) error {
+	if !filepath.IsAbs(os.Getenv("PYEWIT_KEY_DIR")) || !m.validStorage(false) {
 		return errDatabase
-	}
-	if !create && !m.validStorage(false) {
-		return errDatabase
-	}
-	if create {
-		err := createKey(m.path())
-		if err != nil && !errors.Is(err, os.ErrExist) {
-			return errDatabase
-		}
-	}
-	return nil
-}
-
-func (m *master) load(create bool) error {
-	if err := m.prepareKey(create); err != nil {
-		return err
 	}
 	file, err := os.OpenFile(m.path(), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
@@ -84,9 +54,12 @@ func (m *master) load(create bool) error {
 	if err != nil {
 		return errDatabase
 	}
+	return m.bind(key, enroll)
+}
+func (m *master) bind(key []byte, enroll bool) error {
 	label := fmt.Sprintf("%s/%d", m.installation, m.version)
 	check := derive(key, "pyewit/key-check/"+label)
-	if !create && !hmac.Equal(check, m.proof) {
+	if !enroll && !hmac.Equal(check, m.proof) {
 		return errDatabase
 	}
 	m.proof = check

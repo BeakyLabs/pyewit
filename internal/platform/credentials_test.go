@@ -3,11 +3,10 @@ package platform
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/lib/pq"
 )
 
 func (l *lab) secret(id int64) string {
@@ -196,7 +195,7 @@ func (l *lab) masterFaults(m master) {
 	must(t, c.Close())
 	_, err = loadMaster(ctx, c)
 	denied(t, err)
-	_, err = m.rotate(ctx, c, nil)
+	err = m.rotate(ctx, c, nil, randomBytes(32))
 	denied(t, err)
 	tx, err := l.admin.Begin()
 	must(t, err)
@@ -206,7 +205,7 @@ func (l *lab) masterFaults(m master) {
 	must(t, tx.Rollback())
 	t.Run("cannot create next", func(t *testing.T) {
 		t.Setenv("PYEWIT_KEY_DIR", "")
-		_, err := m.rotate(ctx, c, nil)
+		err := m.rotate(ctx, c, nil, randomBytes(32))
 		denied(t, err)
 	})
 }
@@ -247,18 +246,27 @@ func (l *lab) revocation(pw string) {
 func (l *lab) rotateSQL(from string) error {
 	return l.withMigrator(func(c *sql.Conn) error {
 		ctx := context.Background()
-		var ids pq.Int64Array
-		var m master
-		var locked bool
-		must(l.t, c.QueryRowContext(ctx, "SELECT pg_try_advisory_lock(724009)").Scan(&locked))
-		if !locked {
-			return errDatabase
+		var v int64
+		if _, err := fmt.Sscan(from, &v); err != nil {
+			return err
 		}
+		action := adminSession{c}
+		if err := action.reserve(); err != nil {
+			return err
+		}
+		var m master
 		must(l.t, m.read(ctx, c))
-		must(l.t, m.load(false))
-		must(l.t, c.QueryRowContext(ctx, "SELECT array_agg(id ORDER BY id) FROM pyewit.organizations WHERE generation>0").Scan(&ids))
-		_, err := m.requested(ctx, c, ids, from)
-		return err
+		if v+1 == m.version {
+			return m.load(false)
+		}
+		old, err := os.ReadFile(m.path())
+		must(l.t, err)
+		next := randomBytes(32)
+		if err = action.Change(old, next, v); err != nil {
+			return err
+		}
+		must(l.t, os.Remove(m.path()))
+		return os.WriteFile(m.path(), next, 0400)
 	})
 }
 
@@ -296,6 +304,8 @@ func TestRestored(t *testing.T) {
 	cfg, err := endpoint()
 	must(t, err)
 	l := lab{t: t, cfg: cfg}
+	saved, err := os.ReadFile(master{}.path())
+	must(t, err)
 	must(t, l.rotateSQL("2"))
 	copyCfg := cfg
 	copyCfg.Database = "recovery"
@@ -313,6 +323,8 @@ func TestRestored(t *testing.T) {
 		_, e := login(ctx, restored, 1)
 		denied(t, e)
 	})
+	t.Setenv("PYEWIT_KEY_DIR", t.TempDir())
+	must(t, os.WriteFile(old.path(), saved, 0400))
 	secret, err := login(ctx, restored, 1)
 	must(t, err)
 	tenant := connect(t, cfg, "pyewit_1", secret)

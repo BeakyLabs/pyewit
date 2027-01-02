@@ -8,9 +8,25 @@ import (
 	"syscall"
 
 	"github.com/BeakyLabs/pyewit/internal/platform"
+	"github.com/BeakyLabs/pyewit/internal/shared"
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Getenv("PYEWIT_PROJECT") != "" && os.Args[1] != "health" {
+		os.Exit(managed(os.Args[1:]))
+	}
+	run()
+}
+func managed(args []string) int {
+	if args[0] == "serve" || args[0] == "migrate" {
+		return shared.WithKey(run)
+	}
+	if platform.Admin(args) != nil {
+		return shared.StorageError("platform")
+	}
+	return 0
+}
+func run() {
 	if len(os.Args) == 2 && os.Args[1] == "health" {
 		if !platform.Ready() {
 			fmt.Fprintln(os.Stderr, "not ready")

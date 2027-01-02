@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
+
 	"syscall"
 )
 
@@ -29,29 +29,27 @@ func (m master) rewrap(ctx context.Context, tx *sql.Tx, next master, id int64) e
 	return err
 }
 
-func (m master) rotate(ctx context.Context, conn *sql.Conn, ids []int64) (master, error) {
+func (m master) rotate(ctx context.Context, conn *sql.Conn, ids []int64, key []byte) error {
 	next := master{installation: m.installation, version: m.version + 1}
-	if err := next.load(true); err != nil {
-		return master{}, err
-	}
+	_ = next.bind(key, true)
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
-		return master{}, err
+		return err
 	}
 	defer rollback(tx)
 	for i := 0; i < len(ids); i++ {
 		if err = m.rewrap(ctx, tx, next, ids[i]); err != nil {
-			return master{}, err
+			return err
 		}
 	}
 	if _, err = tx.ExecContext(ctx, "UPDATE pyewit.installation SET key_version=$1,key_check=$2", next.version, next.proof); err != nil {
-		return master{}, err
+		return err
 	}
 	if err = tx.Commit(); err != nil {
-		return master{}, errDatabase
+		return errDatabase
 	}
 	next.remind(m.version)
-	return next, nil
+	return nil
 }
 
 func (m master) remind(previous int64) {
@@ -69,11 +67,8 @@ func (m master) validStorage(initial bool) bool {
 	if !privateDirectory(dir, os.Geteuid()) {
 		return false
 	}
-	if !initial {
-		return true
-	}
 	entries, err := os.ReadDir(dir)
-	return err == nil && (len(entries) == 0 || len(entries) == 1 && entries[0].Name() == filepath.Base(m.path()))
+	return err == nil && (initial && len(entries) == 0 || len(entries) == 1 && entries[0].Name() == filepath.Base(m.path()))
 }
 
 func loadMaster(ctx context.Context, conn *sql.Conn) (master, error) {
@@ -98,16 +93,6 @@ func loadMaster(ctx context.Context, conn *sql.Conn) (master, error) {
 			return m, err
 		}
 		m.remind(0)
-	}
-	return m, nil
-}
-
-func (m master) requested(ctx context.Context, conn *sql.Conn, ids []int64, from string) (master, error) {
-	if from == strconv.FormatInt(m.version, 10) {
-		return m.rotate(ctx, conn, ids)
-	}
-	if m.version <= 1 || from != strconv.FormatInt(m.version-1, 10) {
-		return master{}, errDatabase
 	}
 	return m, nil
 }
