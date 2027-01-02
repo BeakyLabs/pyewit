@@ -80,13 +80,29 @@ func (l *lab) fileFailures(m master) {
 	if _, err = os.Stat(path); !os.IsNotExist(err) {
 		t.Fatal("regenerated missing key")
 	}
-	must(t, os.WriteFile(path, randomBytes(32), 0600))
+	must(t, os.WriteFile(path, randomBytes(32), 0400))
 	denied(t, l.migrate(globalScripts, organizationScripts))
-	must(t, os.WriteFile(path, original[:5], 0600))
+	must(t, os.Remove(path))
+	must(t, os.WriteFile(path, original[:5], 0400))
 	denied(t, m.load(false))
-	must(t, os.Chmod(path, 0644))
+	must(t, os.Remove(path))
+	must(t, os.Symlink(path+".offline", path))
 	denied(t, m.load(false))
+	must(t, os.Remove(path))
+	must(t, os.Link(path+".offline", path))
+	denied(t, m.load(false))
+	must(t, os.Remove(path))
 	must(t, os.Rename(path+".offline", path))
+	info, err := os.Stat(path)
+	must(t, err)
+	if keyFile(info, -1, os.Getegid()) || keyFile(info, os.Geteuid(), -1) {
+		t.Fatal("foreign owner accepted")
+	}
+	for _, mode := range []os.FileMode{0600, 0644} {
+		must(t, os.Chmod(path, mode))
+		denied(t, m.load(false))
+	}
+	must(t, os.Chmod(path, 0400))
 	l.success()
 	t.Run("dedicated storage", func(t *testing.T) {
 		dir := t.TempDir()
@@ -98,7 +114,7 @@ func (l *lab) fileFailures(m master) {
 		if privateDirectory(dir, -1) || !m.validStorage(true) {
 			t.Fatal("wrong owner or mode")
 		}
-		must(t, os.WriteFile(m.path(), randomBytes(32), 0600))
+		must(t, os.WriteFile(m.path(), randomBytes(32), 0400))
 		if !m.validStorage(true) {
 			t.Fatal("retry blocked")
 		}
@@ -257,7 +273,7 @@ func TestRestored(t *testing.T) {
 	must(t, err)
 	t.Run("wrong version", func(t *testing.T) {
 		t.Setenv("PYEWIT_KEY_DIR", t.TempDir())
-		must(t, os.WriteFile(old.path(), newer, 0600))
+		must(t, os.WriteFile(old.path(), newer, 0400))
 		_, e := login(ctx, restored, 1)
 		denied(t, e)
 	})

@@ -61,7 +61,7 @@ def identity(project, db):
         volume(
             project,
             "pyewitkeys",
-            "test $(stat -c %u:%a .) = 65532:700 && test $(stat -c %u:%a *.key) = 65532:600 && sha256sum *.key",
+            "test $(stat -c %u:%a .) = 65532:700 && test $(stat -c %u:%a *.key) = 65532:400 && sha256sum *.key",
         ),
     )
 
@@ -175,6 +175,9 @@ def faults(compose, project, db):
     for store, damage, repair in [
         ("pyewitkeys", "mv *.key offline", "test ! -e *.key; mv offline keyname"),
         ("pyewitkeys", "chmod 755 .", "chmod 700 ."),
+        ("pyewitkeys", "chmod 600 *.key", "chmod 400 *.key"),
+        ("pyewitkeys", "chown 999:999 *.key", "chown 65532:65532 *.key"),
+        ("pyewitkeys", "ln *.key duplicate", "unlink duplicate"),
         (
             "pyewitpostgresdata",
             "mv cluster/pyewit-storage offline",

@@ -69,7 +69,7 @@ To change mode or network name, back up the original settings and storage. Stop 
 
 Use one dedicated, fresh PostgreSQL 17 cluster and database named `pyewit`. Require SCRAM authentication for TCP clients, UTF-8 and trusted administrator access. Keep the cluster, credential files, logs and volumes private. Never enable parameter or statement logging for secret-bearing operations. This preview supports synthetic installations only. Use an empty bootstrapped database or a verified installation of the consolidated baseline. Older experimental databases require [separate assessment](#incompatible-experimental-databases).
 
-The dedicated `pyewitkeys` volume inherits mode 0700 and UID 65532 from the Platform image. Retain normal Docker volume copy-up. The migrator writes keys with mode 0600. The serving process has a read-only mount. No other service gets this directory. Keep only the versions needed online in this mount. Back up keys separately from the database.
+The dedicated `pyewitkeys` volume inherits mode 0700 and UID 65532 from the Platform image. Retain normal Docker volume copy-up. The migrator creates private keys with mode 0400. Readers require a regular file owned by the service user and group with exactly one link. The serving process has a read-only mount. No other service gets this directory. Keep only the versions needed online in this mount. Back up keys separately from the database.
 
 ### Bundled database
 

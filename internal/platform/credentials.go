@@ -42,7 +42,7 @@ func createKey(path string) error {
 		return err
 	}
 	defer release(dir)
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0400)
 	if err != nil {
 		return err
 	}
@@ -138,9 +138,14 @@ func login(ctx context.Context, s session, id int64) (string, error) {
 	return string(password), err
 }
 
+func keyFile(info os.FileInfo, uid, gid int) bool {
+	stat := info.Sys().(*syscall.Stat_t)
+	return info.Mode() == 0400 && stat.Nlink == 1 && int(stat.Uid) == uid && int(stat.Gid) == gid
+}
+
 func readKey(file *os.File) ([]byte, error) {
 	stat, err := file.Stat()
-	if err != nil || stat.Mode() != 0600 {
+	if err != nil || !keyFile(stat, os.Geteuid(), os.Getegid()) {
 		release(file)
 		return nil, errDatabase
 	}
