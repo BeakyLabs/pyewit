@@ -1,0 +1,26 @@
+  postgres:
+    image: ${PYEWIT_POSTGRES_IMAGE:-postgres:17-bookworm}
+    networks:
+      database:
+        aliases: [pyewit-db-internal]
+    restart: unless-stopped
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER]
+    security_opt: ["no-new-privileges:true"]
+    entrypoint:
+      - /bin/bash
+      - -ec
+      - |
+  # ENTRYPOINT
+    environment:
+      POSTGRES_DB: pyewit
+      PYEWIT_PROJECT: ${COMPOSE_PROJECT_NAME}
+      PYEWIT_POSTGRES_PASSWORD: masked
+      PYEWIT_POSTGRES_IMAGE: ${PYEWIT_POSTGRES_IMAGE:-postgres:17-bookworm}
+      POSTGRES_PASSWORD: ${PYEWIT_POSTGRES_PASSWORD:?set PYEWIT_POSTGRES_PASSWORD for local PostgreSQL}
+      PGDATA: /var/lib/postgresql/data/cluster
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "pyewit"]
+      interval: 2s
+      timeout: 3s
+      retries: 30

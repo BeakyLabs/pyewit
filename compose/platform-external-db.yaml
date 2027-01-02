@@ -1,8 +1,40 @@
 services:
+  storage-check:
+    image: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}/pyewit:${PYEWIT_VERSION:-0.3.0}
+    pull_policy: always
+    restart: "no"
+    user: "0:0"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    command: [check, platform]
+    cap_add: [DAC_OVERRIDE]
+    network_mode: none
+    environment:
+      PYEWIT_PROJECT: ${COMPOSE_PROJECT_NAME}
+      PYEWIT_POSTGRES_PASSWORD: masked
+      PYEWIT_APP_PASSWORD: masked
+      PYEWIT_MIGRATOR_PASSWORD: masked
+      PYEWIT_PLATFORM_UID: ${PYEWIT_PLATFORM_UID:-10001}
+      PYEWIT_PLATFORM_GID: ${PYEWIT_PLATFORM_GID:-10001}
+    volumes:
+      - type: volume
+        source: platformkeys
+        target: /check/platformkeys
+        read_only: true
+        volume:
+          nocopy: true
+      - type: volume
+        source: platformadmin
+        target: /check/platformadmin
+        read_only: true
+        volume:
+          nocopy: true
   platform:
     image: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}/pyewit:${PYEWIT_VERSION:-0.3.0}
     pull_policy: always
     restart: unless-stopped
+    user: "${PYEWIT_PLATFORM_UID:-10001}:${PYEWIT_PLATFORM_GID:-10001}"
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -12,24 +44,6 @@ services:
       interval: 5s
       timeout: 3s
       retries: 12
-    environment:
-      PYEWIT_MIGRATOR_PASSWORD: masked
-      PYEWIT_APP_PASSWORD: masked
-      PYEWIT_IMAGE_PREFIX: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}
-      PYEWIT_VERSION: ${PYEWIT_VERSION:-0.3.0}
-      PYEWIT_KEY_DIR: /run/keys
-      PYEWIT_DB_ADDRESS: ${PYEWIT_DB_ADDRESS:?set PYEWIT_DB_ADDRESS to host:port}
-      PYEWIT_DB_PASSWORD: ${PYEWIT_APP_PASSWORD:?set PYEWIT_APP_PASSWORD}
-      PYEWIT_DB_TLS: ${PYEWIT_DB_TLS:-verify-full}
-      PYEWIT_DB_CA: /run/db/ca.pem
-    volumes:
-      - ${PYEWIT_KEY_DIR:-pyewitkeys}:/run/keys:ro
-      - type: bind
-        source: ${PYEWIT_DB_CA_FILE:-/etc/ssl/certs/ca-certificates.crt}
-        target: /run/db/ca.pem
-        read_only: true
-        bind:
-          create_host_path: false
     networks:
       default: {}
       proxy:
@@ -37,26 +51,107 @@ services:
     depends_on:
       pyewit-migrator:
         condition: service_completed_successfully
-  pyewit-migrator:
+    environment:
+      PYEWIT_PROJECT: ${COMPOSE_PROJECT_NAME}
+      PYEWIT_POSTGRES_PASSWORD: masked
+      PYEWIT_APP_PASSWORD: masked
+      PYEWIT_MIGRATOR_PASSWORD: masked
+      PYEWIT_PLATFORM_UID: ${PYEWIT_PLATFORM_UID:-10001}
+      PYEWIT_PLATFORM_GID: ${PYEWIT_PLATFORM_GID:-10001}
+      PYEWIT_KEY_DIR: /run/secrets
+      PYEWIT_DB_ADDRESS: ${PYEWIT_DB_ADDRESS:?set PYEWIT_DB_ADDRESS to host:port}
+      PYEWIT_DB_PASSWORD: ${PYEWIT_APP_PASSWORD:?set PYEWIT_APP_PASSWORD}
+      PYEWIT_DB_TLS: ${PYEWIT_DB_TLS:-verify-full}
+      PYEWIT_DB_CA: /run/db/ca.pem
+      PYEWIT_IMAGE_PREFIX: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}
+      PYEWIT_VERSION: ${PYEWIT_VERSION:-0.3.0}
+    volumes:
+      - type: volume
+        source: platformkeys
+        target: /run/secrets
+        read_only: true
+        volume:
+          nocopy: true
+      - type: bind
+        source: ${PYEWIT_DB_CA_FILE:-/etc/ssl/certs/ca-certificates.crt}
+        target: /run/db/ca.pem
+        read_only: true
+        bind:
+          create_host_path: false
+  platform-init:
     image: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}/pyewit:${PYEWIT_VERSION:-0.3.0}
     pull_policy: always
     restart: "no"
+    user: "0:0"
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    command: [migrate]
+    command: [init]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    depends_on:
+      storage-check:
+        condition: service_completed_successfully
     environment:
-      PYEWIT_MIGRATOR_PASSWORD: masked
+      PYEWIT_PROJECT: ${COMPOSE_PROJECT_NAME}
+      PYEWIT_POSTGRES_PASSWORD: masked
       PYEWIT_APP_PASSWORD: masked
-      PYEWIT_IMAGE_PREFIX: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}
-      PYEWIT_VERSION: ${PYEWIT_VERSION:-0.3.0}
-      PYEWIT_KEY_DIR: /run/keys
+      PYEWIT_MIGRATOR_PASSWORD: masked
+      PYEWIT_PLATFORM_UID: ${PYEWIT_PLATFORM_UID:-10001}
+      PYEWIT_PLATFORM_GID: ${PYEWIT_PLATFORM_GID:-10001}
       PYEWIT_DB_ADDRESS: ${PYEWIT_DB_ADDRESS:?set PYEWIT_DB_ADDRESS to host:port}
       PYEWIT_DB_PASSWORD: ${PYEWIT_MIGRATOR_PASSWORD:?set PYEWIT_MIGRATOR_PASSWORD}
       PYEWIT_DB_TLS: ${PYEWIT_DB_TLS:-verify-full}
       PYEWIT_DB_CA: /run/db/ca.pem
     volumes:
-      - ${PYEWIT_KEY_DIR:-pyewitkeys}:/run/keys:rw
+      - type: volume
+        source: platformkeys
+        target: /storage/platformkeys
+        read_only: false
+        volume:
+          nocopy: true
+      - type: volume
+        source: platformadmin
+        target: /storage/platformadmin
+        read_only: false
+        volume:
+          nocopy: true
+      - type: bind
+        source: ${PYEWIT_DB_CA_FILE:-/etc/ssl/certs/ca-certificates.crt}
+        target: /run/db/ca.pem
+        read_only: true
+        bind:
+          create_host_path: false
+  pyewit-migrator:
+    image: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}/pyewit:${PYEWIT_VERSION:-0.3.0}
+    pull_policy: always
+    restart: "no"
+    user: "${PYEWIT_PLATFORM_UID:-10001}:${PYEWIT_PLATFORM_GID:-10001}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    command: [migrate]
+    depends_on:
+      platform-init:
+        condition: service_completed_successfully
+    environment:
+      PYEWIT_PROJECT: ${COMPOSE_PROJECT_NAME}
+      PYEWIT_POSTGRES_PASSWORD: masked
+      PYEWIT_APP_PASSWORD: masked
+      PYEWIT_MIGRATOR_PASSWORD: masked
+      PYEWIT_PLATFORM_UID: ${PYEWIT_PLATFORM_UID:-10001}
+      PYEWIT_PLATFORM_GID: ${PYEWIT_PLATFORM_GID:-10001}
+      PYEWIT_KEY_DIR: /run/secrets
+      PYEWIT_DB_ADDRESS: ${PYEWIT_DB_ADDRESS:?set PYEWIT_DB_ADDRESS to host:port}
+      PYEWIT_DB_PASSWORD: ${PYEWIT_MIGRATOR_PASSWORD:?set PYEWIT_MIGRATOR_PASSWORD}
+      PYEWIT_DB_TLS: ${PYEWIT_DB_TLS:-verify-full}
+      PYEWIT_DB_CA: /run/db/ca.pem
+    volumes:
+      - type: volume
+        source: platformkeys
+        target: /run/secrets
+        read_only: true
+        volume:
+          nocopy: true
       - type: bind
         source: ${PYEWIT_DB_CA_FILE:-/etc/ssl/certs/ca-certificates.crt}
         target: /run/db/ca.pem
@@ -64,7 +159,8 @@ services:
         bind:
           create_host_path: false
 volumes:
-  pyewitkeys: {}
+  platformkeys: {}
+  platformadmin: {}
 networks:
   proxy:
     name: ${PYEWIT_PROXY_NETWORK:?set PYEWIT_PROXY_NETWORK per installation}

@@ -1,20 +1,116 @@
 services:
+  storage-check:
+    image: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}/pyewit-gateway:${PYEWIT_VERSION:-0.3.0}
+    pull_policy: always
+    restart: "no"
+    user: "0:0"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    command: [check, gateway]
+    cap_add: [DAC_OVERRIDE]
+    network_mode: none
+    environment:
+      PYEWIT_PROJECT: ${COMPOSE_PROJECT_NAME}
+      PYEWIT_POSTGRES_PASSWORD: masked
+      PYEWIT_APP_PASSWORD: masked
+      PYEWIT_MIGRATOR_PASSWORD: masked
+      PYEWIT_GATEWAY_UID: ${PYEWIT_GATEWAY_UID:-10002}
+      PYEWIT_GATEWAY_GID: ${PYEWIT_GATEWAY_GID:-10002}
+    volumes:
+      - type: volume
+        source: gatewaydata
+        target: /check/gatewaydata
+        read_only: true
+        volume:
+          nocopy: true
+      - type: volume
+        source: gatewaykeys
+        target: /check/gatewaykeys
+        read_only: true
+        volume:
+          nocopy: true
+      - type: volume
+        source: gatewayadmin
+        target: /check/gatewayadmin
+        read_only: true
+        volume:
+          nocopy: true
   gateway:
     image: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}/pyewit-gateway:${PYEWIT_VERSION:-0.3.0}
     pull_policy: always
     restart: unless-stopped
+    user: "${PYEWIT_GATEWAY_UID:-10002}:${PYEWIT_GATEWAY_GID:-10002}"
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    command: [serve]
+    depends_on:
+      gateway-init:
+        condition: service_completed_successfully
     environment:
+      PYEWIT_PROJECT: ${COMPOSE_PROJECT_NAME}
       PYEWIT_POSTGRES_PASSWORD: masked
-      PYEWIT_IMAGE_PREFIX: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}
-      PYEWIT_VERSION: ${PYEWIT_VERSION:-0.3.0}
-      PYEWIT_GATEWAY_DATA: ${PYEWIT_GATEWAY_DATA:-/var/lib/pyewit/gateway}
-      PYEWIT_GATEWAY_KEY_FILE: ${PYEWIT_GATEWAY_KEY_FILE:-/run/secrets/gateway.key}
+      PYEWIT_APP_PASSWORD: masked
+      PYEWIT_MIGRATOR_PASSWORD: masked
+      PYEWIT_GATEWAY_UID: ${PYEWIT_GATEWAY_UID:-10002}
+      PYEWIT_GATEWAY_GID: ${PYEWIT_GATEWAY_GID:-10002}
+      PYEWIT_GATEWAY_DATA: /var/lib/pyewit/gateway
+      PYEWIT_GATEWAY_KEY_FILE: /run/secrets/gateway.key
     volumes:
       - type: volume
-        source: pyewitgatewaydata
-        target: ${PYEWIT_GATEWAY_DATA:-/var/lib/pyewit/gateway}
+        source: gatewaydata
+        target: /var/lib/pyewit/gateway
+        read_only: false
+        volume:
+          nocopy: true
+      - type: volume
+        source: gatewaykeys
+        target: /run/secrets
+        read_only: true
+        volume:
+          nocopy: true
+  gateway-init:
+    image: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}/pyewit-gateway:${PYEWIT_VERSION:-0.3.0}
+    pull_policy: always
+    restart: "no"
+    user: "0:0"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    command: [init]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    network_mode: none
+    depends_on:
+      storage-check:
+        condition: service_completed_successfully
+    environment:
+      PYEWIT_PROJECT: ${COMPOSE_PROJECT_NAME}
+      PYEWIT_POSTGRES_PASSWORD: masked
+      PYEWIT_APP_PASSWORD: masked
+      PYEWIT_MIGRATOR_PASSWORD: masked
+      PYEWIT_GATEWAY_UID: ${PYEWIT_GATEWAY_UID:-10002}
+      PYEWIT_GATEWAY_GID: ${PYEWIT_GATEWAY_GID:-10002}
+    volumes:
+      - type: volume
+        source: gatewaydata
+        target: /storage/gatewaydata
+        read_only: false
+        volume:
+          nocopy: true
+      - type: volume
+        source: gatewaykeys
+        target: /storage/gatewaykeys
+        read_only: false
+        volume:
+          nocopy: true
+      - type: volume
+        source: gatewayadmin
+        target: /storage/gatewayadmin
+        read_only: false
+        volume:
+          nocopy: true
 volumes:
-  pyewitgatewaydata: {}
+  gatewaydata: {}
+  gatewaykeys: {}
+  gatewayadmin: {}

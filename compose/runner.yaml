@@ -1,37 +1,148 @@
 services:
+  storage-check:
+    image: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}/pyewit-runner:${PYEWIT_VERSION:-0.3.0}
+    pull_policy: always
+    restart: "no"
+    user: "0:0"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    command: [check, runner, sandboxmanager]
+    cap_add: [DAC_OVERRIDE]
+    network_mode: none
+    environment:
+      PYEWIT_PROJECT: ${COMPOSE_PROJECT_NAME}
+      PYEWIT_POSTGRES_PASSWORD: masked
+      PYEWIT_APP_PASSWORD: masked
+      PYEWIT_MIGRATOR_PASSWORD: masked
+      PYEWIT_RUNNER_UID: ${PYEWIT_RUNNER_UID:-10003}
+      PYEWIT_RUNNER_GID: ${PYEWIT_RUNNER_GID:-10003}
+      PYEWIT_SANDBOXMANAGER_UID: ${PYEWIT_SANDBOXMANAGER_UID:-10004}
+      PYEWIT_SANDBOXMANAGER_GID: ${PYEWIT_SANDBOXMANAGER_GID:-10004}
+    volumes:
+      - type: volume
+        source: runnerdata
+        target: /check/runnerdata
+        read_only: true
+        volume:
+          nocopy: true
+      - type: volume
+        source: sandboxmanagerdata
+        target: /check/sandboxmanagerdata
+        read_only: true
+        volume:
+          nocopy: true
   runner:
     image: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}/pyewit-runner:${PYEWIT_VERSION:-0.3.0}
     pull_policy: always
     restart: unless-stopped
+    user: "${PYEWIT_RUNNER_UID:-10003}:${PYEWIT_RUNNER_GID:-10003}"
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    command: [serve]
+    depends_on:
+      runner-init:
+        condition: service_completed_successfully
     environment:
+      PYEWIT_PROJECT: ${COMPOSE_PROJECT_NAME}
       PYEWIT_POSTGRES_PASSWORD: masked
-      PYEWIT_IMAGE_PREFIX: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}
-      PYEWIT_VERSION: ${PYEWIT_VERSION:-0.3.0}
-      PYEWIT_RUNNER_DATA: ${PYEWIT_RUNNER_DATA:-/var/lib/pyewit/runner}
+      PYEWIT_APP_PASSWORD: masked
+      PYEWIT_MIGRATOR_PASSWORD: masked
+      PYEWIT_RUNNER_UID: ${PYEWIT_RUNNER_UID:-10003}
+      PYEWIT_RUNNER_GID: ${PYEWIT_RUNNER_GID:-10003}
+      PYEWIT_RUNNER_DATA: /var/lib/pyewit/runner
     volumes:
       - type: volume
-        source: pyewitrunnerdata
-        target: ${PYEWIT_RUNNER_DATA:-/var/lib/pyewit/runner}
-  sandboxmanager:
+        source: runnerdata
+        target: /var/lib/pyewit/runner
+        read_only: false
+        volume:
+          nocopy: true
+  runner-init:
+    image: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}/pyewit-runner:${PYEWIT_VERSION:-0.3.0}
+    pull_policy: always
+    restart: "no"
+    user: "0:0"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    command: [init]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
     network_mode: none
+    depends_on:
+      storage-check:
+        condition: service_completed_successfully
+    environment:
+      PYEWIT_PROJECT: ${COMPOSE_PROJECT_NAME}
+      PYEWIT_POSTGRES_PASSWORD: masked
+      PYEWIT_APP_PASSWORD: masked
+      PYEWIT_MIGRATOR_PASSWORD: masked
+      PYEWIT_RUNNER_UID: ${PYEWIT_RUNNER_UID:-10003}
+      PYEWIT_RUNNER_GID: ${PYEWIT_RUNNER_GID:-10003}
+    volumes:
+      - type: volume
+        source: runnerdata
+        target: /storage/runnerdata
+        read_only: false
+        volume:
+          nocopy: true
+  sandboxmanager:
     image: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}/pyewit-sandbox-manager:${PYEWIT_VERSION:-0.3.0}
     pull_policy: always
     restart: unless-stopped
+    user: "${PYEWIT_SANDBOXMANAGER_UID:-10004}:${PYEWIT_SANDBOXMANAGER_GID:-10004}"
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    command: [serve]
+    network_mode: none
+    depends_on:
+      sandboxmanager-init:
+        condition: service_completed_successfully
     environment:
+      PYEWIT_PROJECT: ${COMPOSE_PROJECT_NAME}
       PYEWIT_POSTGRES_PASSWORD: masked
-      PYEWIT_IMAGE_PREFIX: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}
-      PYEWIT_VERSION: ${PYEWIT_VERSION:-0.3.0}
-      PYEWIT_SANDBOX_ROOT: ${PYEWIT_SANDBOX_ROOT:-/var/lib/pyewit/sandboxes}
+      PYEWIT_APP_PASSWORD: masked
+      PYEWIT_MIGRATOR_PASSWORD: masked
+      PYEWIT_SANDBOXMANAGER_UID: ${PYEWIT_SANDBOXMANAGER_UID:-10004}
+      PYEWIT_SANDBOXMANAGER_GID: ${PYEWIT_SANDBOXMANAGER_GID:-10004}
+      PYEWIT_SANDBOX_ROOT: /var/lib/pyewit/sandboxes
     volumes:
       - type: volume
-        source: pyewitsandboxmanagerdata
-        target: ${PYEWIT_SANDBOX_ROOT:-/var/lib/pyewit/sandboxes}
+        source: sandboxmanagerdata
+        target: /var/lib/pyewit/sandboxes
+        read_only: false
+        volume:
+          nocopy: true
+  sandboxmanager-init:
+    image: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}/pyewit-sandbox-manager:${PYEWIT_VERSION:-0.3.0}
+    pull_policy: always
+    restart: "no"
+    user: "0:0"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    command: [init]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    network_mode: none
+    depends_on:
+      storage-check:
+        condition: service_completed_successfully
+    environment:
+      PYEWIT_PROJECT: ${COMPOSE_PROJECT_NAME}
+      PYEWIT_POSTGRES_PASSWORD: masked
+      PYEWIT_APP_PASSWORD: masked
+      PYEWIT_MIGRATOR_PASSWORD: masked
+      PYEWIT_SANDBOXMANAGER_UID: ${PYEWIT_SANDBOXMANAGER_UID:-10004}
+      PYEWIT_SANDBOXMANAGER_GID: ${PYEWIT_SANDBOXMANAGER_GID:-10004}
+    volumes:
+      - type: volume
+        source: sandboxmanagerdata
+        target: /storage/sandboxmanagerdata
+        read_only: false
+        volume:
+          nocopy: true
 volumes:
-  pyewitrunnerdata: {}
-  pyewitsandboxmanagerdata: {}
+  runnerdata: {}
+  sandboxmanagerdata: {}

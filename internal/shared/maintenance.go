@@ -170,7 +170,11 @@ func Manage(role string, args []string, db Database) error {
 	if !s.valid() {
 		return errState
 	}
-	return locked(s.roots(), syscall.LOCK_EX, func() error { return s.execute(args, db) })
+	mode := syscall.LOCK_EX
+	if len(args) == 1 && args[0] == "init" && !s.fresh() {
+		mode = syscall.LOCK_SH
+	}
+	return locked(s.roots(), mode, func() error { return s.execute(args, db) })
 }
 func Command(role string, args []string) error {
 	if len(args) > 1 && args[0] == "check" {

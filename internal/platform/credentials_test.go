@@ -256,7 +256,7 @@ func (l *lab) rotateSQL(from string) error {
 		}
 		var m master
 		must(l.t, m.read(ctx, c))
-		if v+1 == m.version {
+		if v > 0 && v+1 == m.version {
 			return m.load(false)
 		}
 		old, err := os.ReadFile(m.path())

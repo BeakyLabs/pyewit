@@ -1,29 +1,104 @@
 services:
+  storage-check:
+    image: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}/pyewit:${PYEWIT_VERSION:-0.3.0}
+    pull_policy: always
+    restart: "no"
+    user: "0:0"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    command: [check, platform, gateway, runner, sandboxmanager, postgres]
+    cap_add: [DAC_OVERRIDE]
+    network_mode: none
+    environment:
+      PYEWIT_PROJECT: ${COMPOSE_PROJECT_NAME}
+      PYEWIT_POSTGRES_PASSWORD: masked
+      PYEWIT_APP_PASSWORD: masked
+      PYEWIT_MIGRATOR_PASSWORD: masked
+      PYEWIT_PLATFORM_UID: ${PYEWIT_PLATFORM_UID:-10001}
+      PYEWIT_PLATFORM_GID: ${PYEWIT_PLATFORM_GID:-10001}
+      PYEWIT_GATEWAY_UID: ${PYEWIT_GATEWAY_UID:-10002}
+      PYEWIT_GATEWAY_GID: ${PYEWIT_GATEWAY_GID:-10002}
+      PYEWIT_RUNNER_UID: ${PYEWIT_RUNNER_UID:-10003}
+      PYEWIT_RUNNER_GID: ${PYEWIT_RUNNER_GID:-10003}
+      PYEWIT_SANDBOXMANAGER_UID: ${PYEWIT_SANDBOXMANAGER_UID:-10004}
+      PYEWIT_SANDBOXMANAGER_GID: ${PYEWIT_SANDBOXMANAGER_GID:-10004}
+    volumes:
+      - type: volume
+        source: platformkeys
+        target: /check/platformkeys
+        read_only: true
+        volume:
+          nocopy: true
+      - type: volume
+        source: platformadmin
+        target: /check/platformadmin
+        read_only: true
+        volume:
+          nocopy: true
+      - type: volume
+        source: gatewaydata
+        target: /check/gatewaydata
+        read_only: true
+        volume:
+          nocopy: true
+      - type: volume
+        source: gatewaykeys
+        target: /check/gatewaykeys
+        read_only: true
+        volume:
+          nocopy: true
+      - type: volume
+        source: gatewayadmin
+        target: /check/gatewayadmin
+        read_only: true
+        volume:
+          nocopy: true
+      - type: volume
+        source: runnerdata
+        target: /check/runnerdata
+        read_only: true
+        volume:
+          nocopy: true
+      - type: volume
+        source: sandboxmanagerdata
+        target: /check/sandboxmanagerdata
+        read_only: true
+        volume:
+          nocopy: true
+      - type: volume
+        source: cluster
+        target: /check/cluster
+        read_only: true
+        volume:
+          nocopy: true
+      - type: volume
+        source: appauth
+        target: /check/appauth
+        read_only: true
+        volume:
+          nocopy: true
+      - type: volume
+        source: migratorauth
+        target: /check/migratorauth
+        read_only: true
+        volume:
+          nocopy: true
   platform:
     image: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}/pyewit:${PYEWIT_VERSION:-0.3.0}
     pull_policy: always
     restart: unless-stopped
+    user: "${PYEWIT_PLATFORM_UID:-10001}:${PYEWIT_PLATFORM_GID:-10001}"
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     command: [serve]
+    group_add: ["999"]
     healthcheck:
       test: ["CMD", "/pyewit", "health"]
       interval: 5s
       timeout: 3s
       retries: 12
-    environment:
-      PYEWIT_POSTGRES_PASSWORD: masked
-      PYEWIT_IMAGE_PREFIX: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}
-      PYEWIT_VERSION: ${PYEWIT_VERSION:-0.3.0}
-      PYEWIT_KEY_DIR: /run/keys
-      PYEWIT_DB_ADDRESS: pyewit-db-internal:5432
-      PYEWIT_DB_TLS: disable
-      PYEWIT_DB_PASSWORD_FILE: /run/db/password
-    group_add: ["999"]
-    volumes:
-      - ${PYEWIT_KEY_DIR:-pyewitkeys}:/run/keys:ro
-      - ${PYEWIT_APP_CREDENTIAL_DIR:-pyewitappauth}:/run/db:ro
     networks:
       default: {}
       database: {}
@@ -32,30 +107,299 @@ services:
     depends_on:
       pyewit-migrator:
         condition: service_completed_successfully
-  pyewit-migrator:
-    image: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}/pyewit:${PYEWIT_VERSION:-0.3.0}
-    pull_policy: always
-    restart: "no"
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    command: [migrate]
     environment:
+      PYEWIT_PROJECT: ${COMPOSE_PROJECT_NAME}
       PYEWIT_POSTGRES_PASSWORD: masked
-      PYEWIT_IMAGE_PREFIX: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}
-      PYEWIT_VERSION: ${PYEWIT_VERSION:-0.3.0}
-      PYEWIT_KEY_DIR: /run/keys
+      PYEWIT_APP_PASSWORD: masked
+      PYEWIT_MIGRATOR_PASSWORD: masked
+      PYEWIT_PLATFORM_UID: ${PYEWIT_PLATFORM_UID:-10001}
+      PYEWIT_PLATFORM_GID: ${PYEWIT_PLATFORM_GID:-10001}
+      PYEWIT_KEY_DIR: /run/secrets
       PYEWIT_DB_ADDRESS: pyewit-db-internal:5432
       PYEWIT_DB_TLS: disable
       PYEWIT_DB_PASSWORD_FILE: /run/db/password
-    group_add: ["999"]
+      PYEWIT_IMAGE_PREFIX: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}
+      PYEWIT_VERSION: ${PYEWIT_VERSION:-0.3.0}
     volumes:
-      - ${PYEWIT_KEY_DIR:-pyewitkeys}:/run/keys:rw
-      - ${PYEWIT_MIGRATOR_CREDENTIAL_DIR:-pyewitmigratorauth}:/run/db:ro
+      - type: volume
+        source: platformkeys
+        target: /run/secrets
+        read_only: true
+        volume:
+          nocopy: true
+      - type: volume
+        source: appauth
+        target: /run/db
+        read_only: true
+        volume:
+          nocopy: true
+  platform-init:
+    image: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}/pyewit:${PYEWIT_VERSION:-0.3.0}
+    pull_policy: always
+    restart: "no"
+    user: "0:0"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    command: [init]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    group_add: ["999"]
     networks: [database]
     depends_on:
       postgres:
         condition: service_healthy
+    environment:
+      PYEWIT_PROJECT: ${COMPOSE_PROJECT_NAME}
+      PYEWIT_POSTGRES_PASSWORD: masked
+      PYEWIT_APP_PASSWORD: masked
+      PYEWIT_MIGRATOR_PASSWORD: masked
+      PYEWIT_PLATFORM_UID: ${PYEWIT_PLATFORM_UID:-10001}
+      PYEWIT_PLATFORM_GID: ${PYEWIT_PLATFORM_GID:-10001}
+      PYEWIT_DB_ADDRESS: pyewit-db-internal:5432
+      PYEWIT_DB_TLS: disable
+      PYEWIT_DB_PASSWORD_FILE: /run/db/password
+    volumes:
+      - type: volume
+        source: platformkeys
+        target: /storage/platformkeys
+        read_only: false
+        volume:
+          nocopy: true
+      - type: volume
+        source: platformadmin
+        target: /storage/platformadmin
+        read_only: false
+        volume:
+          nocopy: true
+      - type: volume
+        source: migratorauth
+        target: /run/db
+        read_only: true
+        volume:
+          nocopy: true
+  gateway:
+    image: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}/pyewit-gateway:${PYEWIT_VERSION:-0.3.0}
+    pull_policy: always
+    restart: unless-stopped
+    user: "${PYEWIT_GATEWAY_UID:-10002}:${PYEWIT_GATEWAY_GID:-10002}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    command: [serve]
+    depends_on:
+      gateway-init:
+        condition: service_completed_successfully
+    environment:
+      PYEWIT_PROJECT: ${COMPOSE_PROJECT_NAME}
+      PYEWIT_POSTGRES_PASSWORD: masked
+      PYEWIT_APP_PASSWORD: masked
+      PYEWIT_MIGRATOR_PASSWORD: masked
+      PYEWIT_GATEWAY_UID: ${PYEWIT_GATEWAY_UID:-10002}
+      PYEWIT_GATEWAY_GID: ${PYEWIT_GATEWAY_GID:-10002}
+      PYEWIT_GATEWAY_DATA: /var/lib/pyewit/gateway
+      PYEWIT_GATEWAY_KEY_FILE: /run/secrets/gateway.key
+    volumes:
+      - type: volume
+        source: gatewaydata
+        target: /var/lib/pyewit/gateway
+        read_only: false
+        volume:
+          nocopy: true
+      - type: volume
+        source: gatewaykeys
+        target: /run/secrets
+        read_only: true
+        volume:
+          nocopy: true
+  gateway-init:
+    image: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}/pyewit-gateway:${PYEWIT_VERSION:-0.3.0}
+    pull_policy: always
+    restart: "no"
+    user: "0:0"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    command: [init]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    network_mode: none
+    depends_on:
+      platform-init:
+        condition: service_completed_successfully
+    environment:
+      PYEWIT_PROJECT: ${COMPOSE_PROJECT_NAME}
+      PYEWIT_POSTGRES_PASSWORD: masked
+      PYEWIT_APP_PASSWORD: masked
+      PYEWIT_MIGRATOR_PASSWORD: masked
+      PYEWIT_GATEWAY_UID: ${PYEWIT_GATEWAY_UID:-10002}
+      PYEWIT_GATEWAY_GID: ${PYEWIT_GATEWAY_GID:-10002}
+    volumes:
+      - type: volume
+        source: gatewaydata
+        target: /storage/gatewaydata
+        read_only: false
+        volume:
+          nocopy: true
+      - type: volume
+        source: gatewaykeys
+        target: /storage/gatewaykeys
+        read_only: false
+        volume:
+          nocopy: true
+      - type: volume
+        source: gatewayadmin
+        target: /storage/gatewayadmin
+        read_only: false
+        volume:
+          nocopy: true
+  runner:
+    image: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}/pyewit-runner:${PYEWIT_VERSION:-0.3.0}
+    pull_policy: always
+    restart: unless-stopped
+    user: "${PYEWIT_RUNNER_UID:-10003}:${PYEWIT_RUNNER_GID:-10003}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    command: [serve]
+    depends_on:
+      runner-init:
+        condition: service_completed_successfully
+    environment:
+      PYEWIT_PROJECT: ${COMPOSE_PROJECT_NAME}
+      PYEWIT_POSTGRES_PASSWORD: masked
+      PYEWIT_APP_PASSWORD: masked
+      PYEWIT_MIGRATOR_PASSWORD: masked
+      PYEWIT_RUNNER_UID: ${PYEWIT_RUNNER_UID:-10003}
+      PYEWIT_RUNNER_GID: ${PYEWIT_RUNNER_GID:-10003}
+      PYEWIT_RUNNER_DATA: /var/lib/pyewit/runner
+    volumes:
+      - type: volume
+        source: runnerdata
+        target: /var/lib/pyewit/runner
+        read_only: false
+        volume:
+          nocopy: true
+  runner-init:
+    image: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}/pyewit-runner:${PYEWIT_VERSION:-0.3.0}
+    pull_policy: always
+    restart: "no"
+    user: "0:0"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    command: [init]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    network_mode: none
+    depends_on:
+      platform-init:
+        condition: service_completed_successfully
+    environment:
+      PYEWIT_PROJECT: ${COMPOSE_PROJECT_NAME}
+      PYEWIT_POSTGRES_PASSWORD: masked
+      PYEWIT_APP_PASSWORD: masked
+      PYEWIT_MIGRATOR_PASSWORD: masked
+      PYEWIT_RUNNER_UID: ${PYEWIT_RUNNER_UID:-10003}
+      PYEWIT_RUNNER_GID: ${PYEWIT_RUNNER_GID:-10003}
+    volumes:
+      - type: volume
+        source: runnerdata
+        target: /storage/runnerdata
+        read_only: false
+        volume:
+          nocopy: true
+  sandboxmanager:
+    image: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}/pyewit-sandbox-manager:${PYEWIT_VERSION:-0.3.0}
+    pull_policy: always
+    restart: unless-stopped
+    user: "${PYEWIT_SANDBOXMANAGER_UID:-10004}:${PYEWIT_SANDBOXMANAGER_GID:-10004}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    command: [serve]
+    network_mode: none
+    depends_on:
+      sandboxmanager-init:
+        condition: service_completed_successfully
+    environment:
+      PYEWIT_PROJECT: ${COMPOSE_PROJECT_NAME}
+      PYEWIT_POSTGRES_PASSWORD: masked
+      PYEWIT_APP_PASSWORD: masked
+      PYEWIT_MIGRATOR_PASSWORD: masked
+      PYEWIT_SANDBOXMANAGER_UID: ${PYEWIT_SANDBOXMANAGER_UID:-10004}
+      PYEWIT_SANDBOXMANAGER_GID: ${PYEWIT_SANDBOXMANAGER_GID:-10004}
+      PYEWIT_SANDBOX_ROOT: /var/lib/pyewit/sandboxes
+    volumes:
+      - type: volume
+        source: sandboxmanagerdata
+        target: /var/lib/pyewit/sandboxes
+        read_only: false
+        volume:
+          nocopy: true
+  sandboxmanager-init:
+    image: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}/pyewit-sandbox-manager:${PYEWIT_VERSION:-0.3.0}
+    pull_policy: always
+    restart: "no"
+    user: "0:0"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    command: [init]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    network_mode: none
+    depends_on:
+      platform-init:
+        condition: service_completed_successfully
+    environment:
+      PYEWIT_PROJECT: ${COMPOSE_PROJECT_NAME}
+      PYEWIT_POSTGRES_PASSWORD: masked
+      PYEWIT_APP_PASSWORD: masked
+      PYEWIT_MIGRATOR_PASSWORD: masked
+      PYEWIT_SANDBOXMANAGER_UID: ${PYEWIT_SANDBOXMANAGER_UID:-10004}
+      PYEWIT_SANDBOXMANAGER_GID: ${PYEWIT_SANDBOXMANAGER_GID:-10004}
+    volumes:
+      - type: volume
+        source: sandboxmanagerdata
+        target: /storage/sandboxmanagerdata
+        read_only: false
+        volume:
+          nocopy: true
+  pyewit-migrator:
+    image: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}/pyewit:${PYEWIT_VERSION:-0.3.0}
+    pull_policy: always
+    restart: "no"
+    user: "${PYEWIT_PLATFORM_UID:-10001}:${PYEWIT_PLATFORM_GID:-10001}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    command: [migrate]
+    group_add: ["999"]
+    networks: [database]
+    depends_on:
+      platform-init:
+        condition: service_completed_successfully
+    environment:
+      PYEWIT_PROJECT: ${COMPOSE_PROJECT_NAME}
+      PYEWIT_POSTGRES_PASSWORD: masked
+      PYEWIT_APP_PASSWORD: masked
+      PYEWIT_MIGRATOR_PASSWORD: masked
+      PYEWIT_PLATFORM_UID: ${PYEWIT_PLATFORM_UID:-10001}
+      PYEWIT_PLATFORM_GID: ${PYEWIT_PLATFORM_GID:-10001}
+      PYEWIT_KEY_DIR: /run/secrets
+      PYEWIT_DB_ADDRESS: pyewit-db-internal:5432
+      PYEWIT_DB_TLS: disable
+      PYEWIT_DB_PASSWORD_FILE: /run/db/password
+    volumes:
+      - type: volume
+        source: platformkeys
+        target: /run/secrets
+        read_only: true
+        volume:
+          nocopy: true
+      - type: volume
+        source: migratorauth
+        target: /run/db
+        read_only: true
+        volume:
+          nocopy: true
   postgres:
     image: ${PYEWIT_POSTGRES_IMAGE:-postgres:17-bookworm}
     networks:
@@ -77,17 +421,23 @@ services:
         migrator=/run/pyewit-migrator
         check() {
           test ! -L "$$1"
-          test "$$(stat -c '%u:%g:%a' "$$1")" = "999:999:$$2"
+          test "$$(stat -c '%u:%g:%a' "$$1")" = "$${3:-999}:$${3:-999}:$$2"
         }
         empty() {
           test -d "$$1" && test ! -L "$$1" || exit 1
           entry=$$(find "$$1" -mindepth 1 -maxdepth 1 -print -quit)
           test -z "$$entry"
         }
+        test -n "$$PYEWIT_PROJECT"
+        exec 8<.
+        flock -n 8
         if [ ! -e cluster ]; then
           empty .
           empty "$$app"
           empty "$$migrator"
+          check . 755 0
+          check "$$app" 755 0
+          check "$$migrator" 755 0
           chown 999:999 . "$$app" "$$migrator"
           chmod 700 .
           chmod 750 "$$app" "$$migrator"
@@ -141,7 +491,7 @@ services:
           # Only a completed first initialization may open this cluster on restart.
           umask 077
           set -C
-          echo pyewit-v1 > "$$PGDATA/pyewit-storage"
+          printf '%s %s %s\n' "$$PYEWIT_PROJECT" "$$(sha256sum /run/pyewit-app/password | cut -d' ' -f1)" "$$(sha256sum /run/pyewit-migrator/password | cut -d' ' -f1)" > "$$PGDATA/pyewit-storage"
         )
         END_FILE
         else
@@ -156,8 +506,7 @@ services:
           test "$$(cat cluster/PG_VERSION)" = 17
           check cluster/pyewit-storage 600
           test -f cluster/pyewit-storage
-          test "$$(stat -c '%h:%s' cluster/pyewit-storage)" = 1:10
-          test "$$(cat cluster/pyewit-storage)" = pyewit-v1
+          test "$$(stat -c '%h' cluster/pyewit-storage)" = 1
           for role in app migrator; do
             dir="/run/pyewit-$$role"
             if [ -e "$$role" ]; then test "$$role" -ef "$$dir"; fi
@@ -166,83 +515,56 @@ services:
             test -f "$$dir/password"
             test "$$(stat -c '%h:%s' "$$dir/password")" = 1:37
           done
+          test "$$(cat cluster/pyewit-storage)" = "$$PYEWIT_PROJECT $$(sha256sum "$$app/password" | cut -d' ' -f1) $$(sha256sum "$$migrator/password" | cut -d' ' -f1)"
         fi
         # A manager may also attach a project-wide network. Never listen there.
         trap - EXIT
         exec gosu postgres docker-entrypoint.sh postgres -c listen_addresses=127.0.0.1,pyewit-db-internal
     environment:
       POSTGRES_DB: pyewit
+      PYEWIT_PROJECT: ${COMPOSE_PROJECT_NAME}
       PYEWIT_POSTGRES_PASSWORD: masked
       PYEWIT_POSTGRES_IMAGE: ${PYEWIT_POSTGRES_IMAGE:-postgres:17-bookworm}
       POSTGRES_PASSWORD: ${PYEWIT_POSTGRES_PASSWORD:?set PYEWIT_POSTGRES_PASSWORD for local PostgreSQL}
       PGDATA: /var/lib/postgresql/data/cluster
-    volumes:
-      - ${PYEWIT_POSTGRES_DIR:-pyewitpostgresdata}:/var/lib/postgresql/data
-      - ${PYEWIT_APP_CREDENTIAL_DIR:-pyewitappauth}:/run/pyewit-app
-      - ${PYEWIT_MIGRATOR_CREDENTIAL_DIR:-pyewitmigratorauth}:/run/pyewit-migrator
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "pyewit"]
       interval: 2s
       timeout: 3s
       retries: 30
-  gateway:
-    image: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}/pyewit-gateway:${PYEWIT_VERSION:-0.3.0}
-    pull_policy: always
-    restart: unless-stopped
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    environment:
-      PYEWIT_POSTGRES_PASSWORD: masked
-      PYEWIT_IMAGE_PREFIX: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}
-      PYEWIT_VERSION: ${PYEWIT_VERSION:-0.3.0}
-      PYEWIT_GATEWAY_DATA: ${PYEWIT_GATEWAY_DATA:-/var/lib/pyewit/gateway}
-      PYEWIT_GATEWAY_KEY_FILE: ${PYEWIT_GATEWAY_KEY_FILE:-/run/secrets/gateway.key}
     volumes:
       - type: volume
-        source: pyewitgatewaydata
-        target: ${PYEWIT_GATEWAY_DATA:-/var/lib/pyewit/gateway}
-  runner:
-    image: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}/pyewit-runner:${PYEWIT_VERSION:-0.3.0}
-    pull_policy: always
-    restart: unless-stopped
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    environment:
-      PYEWIT_POSTGRES_PASSWORD: masked
-      PYEWIT_IMAGE_PREFIX: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}
-      PYEWIT_VERSION: ${PYEWIT_VERSION:-0.3.0}
-      PYEWIT_RUNNER_DATA: ${PYEWIT_RUNNER_DATA:-/var/lib/pyewit/runner}
-    volumes:
+        source: cluster
+        target: /var/lib/postgresql/data
+        read_only: false
+        volume:
+          nocopy: true
       - type: volume
-        source: pyewitrunnerdata
-        target: ${PYEWIT_RUNNER_DATA:-/var/lib/pyewit/runner}
-  sandboxmanager:
-    network_mode: none
-    image: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}/pyewit-sandbox-manager:${PYEWIT_VERSION:-0.3.0}
-    pull_policy: always
-    restart: unless-stopped
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    environment:
-      PYEWIT_POSTGRES_PASSWORD: masked
-      PYEWIT_IMAGE_PREFIX: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}
-      PYEWIT_VERSION: ${PYEWIT_VERSION:-0.3.0}
-      PYEWIT_SANDBOX_ROOT: ${PYEWIT_SANDBOX_ROOT:-/var/lib/pyewit/sandboxes}
-    volumes:
+        source: appauth
+        target: /run/pyewit-app
+        read_only: false
+        volume:
+          nocopy: true
       - type: volume
-        source: pyewitsandboxmanagerdata
-        target: ${PYEWIT_SANDBOX_ROOT:-/var/lib/pyewit/sandboxes}
+        source: migratorauth
+        target: /run/pyewit-migrator
+        read_only: false
+        volume:
+          nocopy: true
+    depends_on:
+      storage-check:
+        condition: service_completed_successfully
 volumes:
-  pyewitgatewaydata: {}
-  pyewitrunnerdata: {}
-  pyewitsandboxmanagerdata: {}
-  pyewitkeys: {}
-  pyewitpostgresdata: {}
-  pyewitappauth: {}
-  pyewitmigratorauth: {}
+  platformkeys: {}
+  platformadmin: {}
+  gatewaydata: {}
+  gatewaykeys: {}
+  gatewayadmin: {}
+  runnerdata: {}
+  sandboxmanagerdata: {}
+  cluster: {}
+  appauth: {}
+  migratorauth: {}
 networks:
   database:
     internal: true

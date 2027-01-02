@@ -21,5 +21,5 @@ SQL
   # Only a completed first initialization may open this cluster on restart.
   umask 077
   set -C
-  echo pyewit-v1 > "$PGDATA/pyewit-storage"
+  printf '%s %s %s\n' "$PYEWIT_PROJECT" "$(sha256sum /run/pyewit-app/password | cut -d' ' -f1)" "$(sha256sum /run/pyewit-migrator/password | cut -d' ' -f1)" > "$PGDATA/pyewit-storage"
 )
