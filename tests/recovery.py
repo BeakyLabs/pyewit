@@ -64,12 +64,14 @@ def rejected(compose, project, slots, **kw):
         result.returncode and not compose("ps", "-q").stdout.strip(),
         "storage failure started services",
     )
+    logs = compose("logs").stdout
     require(
-        "incomplete or incompatible storage" in compose("logs").stdout,
+        "incomplete or incompatible storage" in logs,
         "check did not reject",
     )
     require(fingerprint(project, slots) == before, "rejection mutated storage")
     compose("down")
+    return logs
 
 
 def external_faults(compose, project, slots, values, db):
@@ -127,7 +129,18 @@ def gateway_faults(compose, project, slots, values):
         require(sorted(pool.map(rotate, range(2))) == [0, 2], "rotation race")
     old = volume(project, "gatewayadmin", "test -s 1.key; sha256sum identity")
     revised = values | {"PYEWIT_GATEWAY_UID": "17521", "PYEWIT_GATEWAY_GID": "17522"}
-    rejected(compose, project, slots, env_file=False, settings=revised)
+    logs = rejected(compose, project, slots, env_file=False, settings=revised)
+    require(
+        all(
+            v in logs
+            for v in (
+                "/check/gatewaydata",
+                "17521:17522",
+                "gateway-init owner OLD_UID OLD_GID",
+            )
+        ),
+        "missing ownership diagnosis",
+    )
     maintenance(
         compose, "gateway", "owner", "10002", "10002", env_file=False, settings=revised
     )

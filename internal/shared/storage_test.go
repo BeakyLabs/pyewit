@@ -192,6 +192,8 @@ func testCluster(t *testing.T) {
 		pass(t, os.Mkdir(path, 0755))
 	}
 	pass(t, checkPG(dir, "a", true))
+	setup(t, "platform", dir)
+	pass(t, inspect(dir, []string{"platform", "postgres"}))
 	fail(t, inspect(dir, []string{"postgres"}))
 	fail(t, checkPG(dir, "a", false))
 	makePG := func(path string, mode os.FileMode) {

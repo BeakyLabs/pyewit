@@ -332,27 +332,38 @@ func inspect(base string, roles []string) error {
 	defer l.release()
 	return inspectAll(base, roles)
 }
+
+// Report only fixed mount targets and numeric owner configuration. An error
+// from the filesystem or SQL can contain details unsuitable for service logs.
+func (s Store) conflict() error {
+	fmt.Fprintf(os.Stderr, "%s: verify %v (expected UID:GID %d:%d); preserve backups and stop readers. For an owner change only, run %s-init owner OLD_UID OLD_GID after verification\n", s.role, s.roots(), s.uid, s.gid, s.role)
+	return errState
+}
 func inspectAll(base string, roles []string) error {
 	uids, gids := map[int]bool{}, map[int]bool{}
 	fresh := layout(roles[0], base).fresh()
 	for i := 0; i < len(roles); i++ {
 		s := layout(roles[i], base)
 		if s.role == "postgres" {
-			return checkPG(base, s.project, fresh)
+			if err := checkPG(base, s.project, fresh); err != nil {
+				fmt.Fprintln(os.Stderr, "postgres: check /check/cluster, /check/appauth and /check/migratorauth (database UID:GID 999:999); restore the matched set before retrying")
+				return err
+			}
+			return nil
 		}
 		if !s.valid() || uids[s.uid] || gids[s.gid] {
 			return errState
 		}
 		uids[s.uid], gids[s.gid] = true, true
 		if fresh != s.fresh() {
-			return errState
+			return s.conflict()
 		}
 		if fresh {
 			continue
 		}
 		err := s.existing()
 		if err != nil {
-			return fmt.Errorf("%s (expected %d:%d): %w", s.role, s.uid, s.gid, err)
+			return s.conflict()
 		}
 	}
 	return nil
