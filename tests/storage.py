@@ -13,6 +13,17 @@ def require(ok, message):
         raise RuntimeError(message)
 
 
+def host_mount(service, target, expected, read_only=False):
+    mounts = [m for m in service.get("volumes", []) if m.get("target") == target]
+    require(
+        len(mounts) == 1
+        and mounts[0]["type"] == "bind"
+        and mounts[0]["source"] == expected
+        and mounts[0].get("read_only", False) is read_only,
+        "host bind mismatch",
+    )
+
+
 def volume(project, name, script, user="0:0"):
     source = f"{project}_{name}"
     require(
@@ -344,27 +355,45 @@ def configuration(compose, values, services, base, directory, clean):
                     and not mounts[0].get("bind", {}).get("create_host_path"),
                     "unsafe CA mount",
                 )
-    advanced = {
-        "PYEWIT_GATEWAY_DATA": "/test/gateway",
-        "PYEWIT_RUNNER_DATA": "/test/runner",
-        "PYEWIT_SANDBOX_ROOT": "/test/sandboxes",
+    # Check the currently configurable host paths independently of the
+    # container settings. A changed destination cannot prove a host override.
+    hosts = {
         "PYEWIT_KEY_DIR": "/test/keys",
         "PYEWIT_POSTGRES_DIR": "/test/data",
-        "PYEWIT_APP_CREDENTIAL_DIR": "/test/data/app",
-        "PYEWIT_MIGRATOR_CREDENTIAL_DIR": "/test/data/migrator",
+        "PYEWIT_APP_CREDENTIAL_DIR": "/test/app",
+        "PYEWIT_MIGRATOR_CREDENTIAL_DIR": "/test/migrator",
     }
-    parsed = json.loads(
-        compose(
-            "config", "--format", "json", env_file=False, settings=values | advanced
-        ).stdout
-    )["services"]
-    for service in parsed.values():
-        for mount in service.get("volumes", []):
-            if mount["target"] != "/run/db/ca.pem":
-                require(
-                    any(
-                        mount.get(field, "").startswith("/test/")
-                        for field in ("target", "source")
-                    ),
-                    "advanced volume ignored",
-                )
+
+    def override(settings):
+        return json.loads(
+            compose(
+                "config", "--format", "json", env_file=False, settings=values | settings
+            ).stdout
+        )["services"]
+
+    parsed = override(hosts)
+    if "platform" in services:
+        for role in ("platform", "pyewit-migrator"):
+            host_mount(parsed[role], "/run/keys", "/test/keys", role == "platform")
+    if "postgres" in services:
+        host_mount(parsed["postgres"], "/var/lib/postgresql/data", "/test/data")
+        for login, role in (("app", "platform"), ("migrator", "pyewit-migrator")):
+            host_mount(parsed["postgres"], "/run/pyewit-" + login, "/test/" + login)
+            host_mount(parsed[role], "/run/db", "/test/" + login, True)
+
+    # These settings currently change only the in-container destinations.
+    # The separate host acceptance probe reports the missing host origins.
+    for role, key in (
+        ("gateway", "GATEWAY_DATA"),
+        ("runner", "RUNNER_DATA"),
+        ("sandboxmanager", "SANDBOX_ROOT"),
+    ):
+        if role in services:
+            path = "/test/" + role
+            changed = override({"PYEWIT_" + key: path})
+            (before,) = services[role]["volumes"]
+            (after,) = changed[role]["volumes"]
+            require(
+                after == before | {"target": path},
+                "unexpected change outside the container destination",
+            )
