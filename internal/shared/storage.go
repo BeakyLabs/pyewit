@@ -4,11 +4,12 @@ package shared
 import (
 	"crypto/rand"
 	"crypto/sha256"
-	"encoding/json"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -73,17 +74,41 @@ func (s Store) fresh() bool {
 	}
 	return true
 }
+
+var instanceID = regexp.MustCompile(`^[0-9a-f]{32}$`)
+var keyDigest = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
 func (s Store) marker(root string) (record, error) {
 	b, err := s.read(filepath.Join(root, "identity"), 0400)
-	var r record
-	if err != nil || json.Unmarshal(b, &r) != nil {
-		return r, errState
+	// An absent or null field is not an explicit zero or empty string.
+	var fields struct {
+		Project, Role, Instance string
+		Version                 *int64
+		Digest                  *string
 	}
-	if r.Role != s.role || r.Project != s.project || len(r.Instance) != 32 {
-		return r, errState
+	if err != nil || json.Unmarshal(b, &fields, json.RejectUnknownMembers(true)) != nil {
+		return record{}, errState
+	}
+	if fields.Role != s.role || fields.Project != s.project || !instanceID.MatchString(fields.Instance) {
+		return record{}, errState
+	}
+	if fields.Version == nil || fields.Digest == nil {
+		return record{}, errState
+	}
+	r := record{fields.Project, fields.Role, fields.Instance, *fields.Version, *fields.Digest}
+	if !r.validKey(s.keys != "") {
+		return record{}, errState
 	}
 	return r, nil
 }
+
+func (r record) validKey(keyed bool) bool {
+	if !keyed {
+		return r.Version == 0 && r.Digest == ""
+	}
+	return r.Version > 0 && keyDigest.MatchString(r.Digest)
+}
+
 func (s Store) active() ([]byte, error) {
 	if !exact(s.keys, s.role+".key") {
 		return nil, errState

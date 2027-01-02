@@ -13,7 +13,7 @@ from pathlib import Path
 from postgres import IMAGE, database, docker, inspect, sql
 from process import check_migrations
 from proxy_network import NAME, check_live, check_settings, switch_networks, upstream
-from recovery import external_faults, gateway_faults, recovery
+from recovery import external_faults, gateway_faults, marker_faults, recovery
 from site_checks import check_platform
 from storage import (
     configuration,
@@ -354,6 +354,9 @@ def verify(package, directory, values, builds, external=None):
             print(package, "proxy lifecycle OK", flush=True)
         if package == "full":
             recovery(compose, project, model["volumes"], base, clean | values)
+        elif package in ("gateway", "platform", "runner"):
+            marker_faults(compose, project, model["volumes"], package)
+            verify_data(ready())
         print(package, "OK", flush=True)
     finally:
         compose("down", "--volumes")

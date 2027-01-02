@@ -62,6 +62,8 @@ func TestVolumes(t *testing.T) {
 		t.Skip("requires private tmpfs")
 	}
 	t.Setenv("PYEWIT_PROJECT", "a")
+	t.Run("markers", testMarkers)
+	t.Run("fields", testMarkerFields)
 	t.Run("package", testPackage)
 	t.Run("database", testCluster)
 	t.Run("keys", testRotation)
@@ -452,4 +454,111 @@ func testRetryLoss(t *testing.T) {
 	pass(t, s.publish(marker, b))
 	pass(t, s.rotate("1", nil))
 	pass(t, s.existing())
+}
+
+// Validate a single marker or both Gateway markers with the same damage.
+// A pairwise comparison alone cannot establish that either one is valid.
+func testMarkers(t *testing.T) {
+	for _, role := range []string{"runner", "sandboxmanager", "gateway", "platform"} {
+		t.Run(role, func(t *testing.T) {
+			dir := t.TempDir()
+			s := setup(t, role, dir)
+			var db Database
+			if role == "platform" {
+				db = simulated{}
+			}
+			pass(t, s.start(db))
+			root := s.data
+			if root == "" {
+				root = s.admin
+			}
+			valid, err := s.marker(root)
+			pass(t, err)
+			pass(t, inspect(dir, []string{role}))
+			pass(t, s.start(db))
+			for _, first := range []string{"z", "A", "/", "é", ""} {
+				bad := valid
+				bad.Instance = first + valid.Instance[1:]
+				pass(t, s.mark(bad))
+				fail(t, inspect(dir, []string{role}))
+				fail(t, s.start(db))
+				if s.keys != "" {
+					fail(t, s.rotate("1", db))
+				}
+				fail(t, s.reassign(s.owner))
+				unchangedMarker(t, s, bad)
+			}
+			pass(t, s.mark(valid))
+			pass(t, s.start(db))
+			if s.keys != "" {
+				pass(t, s.rotate("1", db))
+				got, e := s.marker(root)
+				pass(t, e)
+				if got.Instance != valid.Instance || got.Version != 2 {
+					t.Fatal("rotation changed identity")
+				}
+			}
+		})
+	}
+}
+
+func testMarkerFields(t *testing.T) {
+	for _, role := range []string{"runner", "sandboxmanager", "platform", "gateway"} {
+		t.Run(role, func(t *testing.T) {
+			s := setup(t, role, t.TempDir())
+			pass(t, s.initialize())
+			root := s.data
+			if root == "" {
+				root = s.admin
+			}
+			path := filepath.Join(root, "identity")
+			// Zero is a possible random ID. Do not prescribe JSON field order or whitespace.
+			fields := map[string]any{"Project": s.project, "Role": role, "Instance": strings.Repeat("0", 32), "Version": 0, "Digest": ""}
+			invalid := map[string][]any{"Version": {nil, -1, 1}, "Digest": {nil, "a", strings.Repeat("1", 64)}}
+			if s.keys != "" {
+				fields["Version"] = 1
+				fields["Digest"] = strings.Repeat("a", 64)
+				invalid["Version"] = []any{nil, -1, 0}
+				invalid["Digest"] = []any{nil, "", strings.Repeat("a", 63), strings.Repeat("A", 64), strings.Repeat("z", 64)}
+			}
+			publish := func() error {
+				b, err := json.MarshalIndent(fields, "", " ")
+				pass(t, err)
+				pass(t, s.publish(path, b))
+				_, err = s.marker(root)
+				return err
+			}
+			pass(t, publish())
+			for key, values := range invalid {
+				good := fields[key]
+				delete(fields, key)
+				fail(t, publish())
+				for _, v := range values {
+					fields[key] = v
+					fail(t, publish())
+				}
+				fields[key] = good
+			}
+			b, _ := json.Marshal(fields)
+			for _, extra := range []string{`"Instance":"bad",`, `"instance":"bad",`, `"other":false,`} {
+				pass(t, s.publish(path, []byte("{"+extra+string(b[1:]))))
+				_, err := s.marker(root)
+				fail(t, err)
+			}
+		})
+	}
+}
+
+func unchangedMarker(t *testing.T, s Store, bad record) {
+	t.Helper()
+	for _, where := range []string{s.admin, s.data} {
+		if where != "" {
+			actual, err := s.read(filepath.Join(where, "identity"), 0400)
+			pass(t, err)
+			want, _ := json.Marshal(bad)
+			if string(actual) != string(want) {
+				t.Fatal("identity overwritten")
+			}
+		}
+	}
 }

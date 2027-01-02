@@ -99,6 +99,57 @@ def maintenance(compose, role, *args, **kw):
     )
 
 
+def marker_faults(compose, project, slots, package):
+    """Corrupt only Instance, including both copies of a Gateway identity."""
+    targets = {
+        "platform": [["platformadmin"]],
+        "gateway": [["gatewaydata", "gatewayadmin"]],
+        "runner": [["runnerdata"], ["sandboxmanagerdata"]],
+    }
+    for roots in targets[package]:
+        if package == "platform":
+            compose("stop", "platform")
+            db = compose("ps", "-q", "postgres").stdout.strip()
+            original = identity(project, db)
+        else:
+            compose("down")
+        first = fixture(
+            project,
+            roots,
+            f"""sed -n 's/.*"Instance":"\\([0-9a-f]\\).*/\\1/p' {roots[0]}/identity""",
+        )
+        require(len(first) == 1 and first in "0123456789abcdef", "invalid original ID")
+
+        def replace(roots, old, new):
+            fixture(
+                project,
+                roots,
+                f"""for f in */identity; do
+                    grep -q '"Instance":"{old}' "$f"
+                    edited=$(sed 's/"Instance":"{old}/"Instance":"{new}/' "$f")
+                    printf '%s' "$edited" > "$f"
+                done""",
+                writable=True,
+            )
+
+        replace(roots, first, "z")
+        if package in ("gateway", "platform"):
+            static = set(slots) - {"cluster"}
+            before = fingerprint(project, static)
+            result = maintenance(compose, package, "rotate", "1", check=False)
+            require(
+                result.returncode == 2 and fingerprint(project, static) == before,
+                "rotation accepted invalid ID or changed role storage",
+            )
+            if package == "platform":
+                require(identity(project, db) == original, "SQL or key changed")
+                compose("down")
+        rejected(compose, project, slots)
+        replace(roots, "z", first)
+    compose("up", "--pull", "never", "-d")
+    print(package, "marker rejection OK", flush=True)
+
+
 def gateway_faults(compose, project, slots, values):
     # Pre-create only empty volumes with the correct Compose ownership.
     compose("create", "--pull", "never")
