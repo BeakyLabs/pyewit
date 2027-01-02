@@ -173,9 +173,16 @@ func testRotation(t *testing.T) {
 	fail(t, s.rotate("2", db))
 	pass(t, s.publish(pending, []byte("short")))
 	fail(t, s.rotate("2", db))
-	pass(t, s.publish(pending, next))
+	// The staged key must be distinct from both versions. Otherwise the
+	// duplicate-key guard masks a mismatched active key.
+	pass(t, s.publish(pending, make([]byte, 32)))
 	pass(t, s.publish(s.current(), old))
 	fail(t, s.rotate("2", db))
+	untouched, err := s.active()
+	pass(t, err)
+	if digest(untouched) != digest(old) {
+		t.Fatal("overwrote mismatched current key")
+	}
 	pass(t, os.Remove(s.current()))
 	fail(t, s.rotate("2", db))
 	pass(t, s.publish(s.archive(2), old))
