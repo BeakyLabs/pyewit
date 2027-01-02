@@ -33,7 +33,13 @@ def topology(config, name=None, external=False):
         )
     require(set(networks) == expected, "unexpected project networks")
     for role, service in services.items():
-        if role == "sandboxmanager":
+        if role in (
+            "sandboxmanager",
+            "storage-check",
+            "gateway-init",
+            "runner-init",
+            "sandboxmanager-init",
+        ):
             require(
                 service.get("network_mode") == "none"
                 and not service.get("networks")
@@ -42,7 +48,7 @@ def topology(config, name=None, external=False):
             )
             continue
         required = {"default"}
-        if bundled and role in ("postgres", "pyewit-migrator"):
+        if bundled and role in ("postgres", "pyewit-migrator", "platform-init"):
             required = {"database"}
         if role == "platform":
             required = expected

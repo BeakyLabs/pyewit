@@ -59,7 +59,7 @@ class Site(unittest.TestCase):
         platform = {
             "Id": phase,
             "Image": image,
-            "Config": {"User": "65532:65532", "Env": ["private-marker"]},
+            "Config": {"User": "10001:10001", "Env": ["private-marker"]},
             "NetworkSettings": {
                 "Networks": {
                     "database": {"IPAddress": "192.0.2.99"},

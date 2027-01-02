@@ -45,6 +45,16 @@ IMAGES = {
 }
 
 
+def component(name, roles):
+    if name == "storage-check":
+        return next(r for r in ("platform", "gateway", "runner") if r in roles)
+    return name.removesuffix("-init")
+
+
+def temporary(name):
+    return name in (MIGRATOR, "storage-check") or name.endswith("-init")
+
+
 def audit_network(state):
     pg = state["postgres"]
     (net,) = pg["NetworkSettings"]["Networks"].values()
@@ -82,6 +92,12 @@ def audit_network(state):
 
 def verify(package, directory, values, builds, external=None):
     project = "pyewittest" + secrets.token_hex(7)
+    roles = PACKAGES[package]
+    expected_services = (
+        roles
+        | {"storage-check"}
+        | {name + "-init" for name in roles if name not in ("postgres", MIGRATOR)}
+    )
     proxy = project + "-proxy" if "platform" in PACKAGES[package] else None
     if proxy:
         values = values | {NAME: proxy}
@@ -114,7 +130,7 @@ def verify(package, directory, values, builds, external=None):
 
     def state():
         ids = compose("ps", "-aq").stdout.split()
-        require(len(ids) == len(PACKAGES[package]), f"{package} container count")
+        require(len(ids) == len(expected_services), f"{package} container count")
         return {
             item["Config"]["Labels"]["com.docker.compose.service"]: item
             for item in json.loads(subprocess.check_output(["docker", "inspect", *ids]))
@@ -127,10 +143,13 @@ def verify(package, directory, values, builds, external=None):
                 (
                     item["State"]["Status"] == "exited"
                     and item["State"]["ExitCode"] == 0
-                    and item["State"]["FinishedAt"]
-                    <= snapshot["platform"]["State"]["StartedAt"]
+                    and (
+                        name != MIGRATOR
+                        or item["State"]["FinishedAt"]
+                        <= snapshot["platform"]["State"]["StartedAt"]
+                    )
                 )
-                if name == MIGRATOR
+                if temporary(name)
                 else item["State"]["Running"]
                 and (
                     item["State"]["Health"]["Status"] == "healthy"
@@ -153,7 +172,7 @@ def verify(package, directory, values, builds, external=None):
     model = json.loads(config)
     check_settings(compose, values, model)
     services = model["services"]
-    require(set(services) == PACKAGES[package], package)
+    require(set(services) == expected_services, package)
     configuration(compose, values, services, base, directory, clean)
     for name, service in services.items():
         if name != "postgres":
@@ -162,7 +181,7 @@ def verify(package, directory, values, builds, external=None):
                 not in json.dumps(service),
                 "password exposure",
             )
-            if name != MIGRATOR:
+            if name not in (MIGRATOR, "platform-init", "storage-check"):
                 require(
                     "migrator" not in json.dumps(service.get("volumes", []))
                     and values.get("PYEWIT_MIGRATOR_PASSWORD", "unused-marker")
@@ -172,36 +191,26 @@ def verify(package, directory, values, builds, external=None):
             expected = (
                 values["PYEWIT_IMAGE_PREFIX"]
                 + "/"
-                + IMAGES[name]
+                + IMAGES[component(name, roles)]
                 + ":"
                 + values["PYEWIT_VERSION"]
             )
             require(service["image"] == expected, "image mismatch")
-    if "platform" in services:
-        for name, service in services.items():
-            mounts = [
-                v for v in service.get("volumes", []) if v["target"] == "/run/keys"
-            ]
-            if name in ("platform", MIGRATOR):
-                require(
-                    len(mounts) == 1
-                    and bool(mounts[0].get("read_only")) == (name == "platform"),
-                    "key boundary",
-                )
-            else:
-                require(not mounts, "unrelated key mount")
+    from host_paths import live_mounts, verify_model
+
+    verify_model(package, model, project)
 
     def logins():
         return tuple(
             volume(project, store, "sha256sum password")
-            for store in ("pyewitappauth", "pyewitmigratorauth")
+            for store in ("appauth", "migratorauth")
         )
 
     try:
         # Only the public PostgreSQL dependency may need pulling on a clean host.
         if "postgres" in services:
             compose("pull", "--policy", "missing", "postgres")
-        for name in set(services) - {"postgres", MIGRATOR}:
+        for name in roles - {"postgres", MIGRATOR}:
             docker("tag", builds[name], services[name]["image"])
         if external:
             missing = directory / "missing-ca.pem"
@@ -240,6 +249,7 @@ def verify(package, directory, values, builds, external=None):
             compose("down", "--volumes")
         compose("up", "--pull", "never", "-d", env_file=False)
         first = ready()
+        live_mounts(first, model)
         managed = check_live(first, proxy, project)
         role_data(project, first, True)
         db = external
@@ -260,7 +270,7 @@ def verify(package, directory, values, builds, external=None):
             compose("stop")
             compose("up", "-d", "--pull", "never")
         else:
-            compose("restart")
+            compose("restart", *sorted(roles))
         second = ready()
         require(
             check_live(second, proxy, project) == managed, "network changed on restart"
@@ -269,15 +279,21 @@ def verify(package, directory, values, builds, external=None):
             all(
                 item["State"]["StartedAt"] != first[name]["State"]["StartedAt"]
                 for name, item in second.items()
+                if not temporary(name)
             ),
             "restart failed",
         )
         if package == "platform":
             faults(compose, project, second["postgres"]["Id"])
-        for name in set(services) - {"postgres", MIGRATOR}:
-            docker("tag", f"{prefix}/{IMAGES[name]}:{version}", services[name]["image"])
+        for name in roles - {"postgres", MIGRATOR}:
+            docker(
+                "tag",
+                f"{prefix}/{IMAGES[component(name, roles)]}:{version}",
+                services[name]["image"],
+            )
         compose("up", "--pull", "never", "-d", "--force-recreate")
         final = ready()
+        live_mounts(final, model)
         check_live(final, proxy, project)
 
         def verify_data(snapshot):
@@ -306,7 +322,7 @@ def verify(package, directory, values, builds, external=None):
             if name != "postgres":
                 labels = item["Config"]["Labels"]
                 require(
-                    item["Image"] == tested[IMAGES[name]]
+                    item["Image"] == tested[IMAGES[component(name, roles)]]
                     and item["Image"] != first[name]["Image"]
                     and labels["org.opencontainers.image.revision"] == revision
                     and labels["org.opencontainers.image.version"]
@@ -324,7 +340,7 @@ def verify(package, directory, values, builds, external=None):
                 item["State"]["Status"] == "exited" and item["State"]["ExitCode"] == 0,
                 name,
             )
-            if name not in ("postgres", MIGRATOR):
+            if name != "postgres" and not temporary(name):
                 require(
                     f"{name} stopped" in compose("logs", name).stdout,
                     "missing shutdown",

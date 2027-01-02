@@ -1,70 +1,159 @@
-"""Offline acceptance probe for individual host origins. Never start services."""
+"""Read the installed model independently of the packaging templates."""
 
 import json
 import os
 import subprocess
 from pathlib import Path
 
-from storage import host_mount, require
+from storage import require
 
-NODE_PATHS = {
-    "gateway": ("GATEWAY_DIR", "/var/lib/pyewit/gateway", "gateway"),
-    "runner": ("RUNNER_DIR", "/var/lib/pyewit/runner", "runner"),
-    "sandboxmanager": ("MANAGER_DIR", "/var/lib/pyewit/sandboxes", "tmp"),
+ROLES = {
+    "full": "pgrm",
+    "platform": "p",
+    "platform-external-db": "p",
+    "gateway": "g",
+    "runner": "rm",
+    "node": "grm",
 }
-PACKAGES = {
-    "full": ("platform", "postgres", *NODE_PATHS),
-    "platform": ("platform", "postgres"),
-    "platform-external-db": ("platform",),
-    "gateway": ("gateway",),
-    "runner": ("runner", "sandboxmanager"),
-    "node": tuple(NODE_PATHS),
+USERS = {"platform": 10001, "gateway": 10002, "runner": 10003, "sandboxmanager": 10004}
+GROUPS = {"p": "platform", "g": "gateway", "r": "runner", "m": "sandboxmanager"}
+DATA = {"gateway": "gateway", "runner": "runner", "sandboxmanager": "sandboxes"}
+PG = {
+    "cluster": "/var/lib/postgresql/data",
+    "appauth": "/run/pyewit-app",
+    "migratorauth": "/run/pyewit-migrator",
 }
 
 
-def slots(roles):
+def expected(package):
+    roles = [GROUPS[k] for k in ROLES[package]]
+    out = {}
+    volumes = set()
     for role in roles:
-        if role in NODE_PATHS:
-            yield role, *NODE_PATHS[role], False
-        if role in ("platform", "gateway"):
-            yield (
-                role,
-                role.upper() + "_KEYS_DIR",
-                "/run/secrets",
-                "secrets/" + role,
-                True,
-            )
-        if role == "platform":
-            yield (
-                "pyewit-migrator",
-                "PLATFORM_KEYS_DIR",
-                "/run/secrets",
-                "secrets/platform",
-                True,
-            )
-            if "postgres" in roles:
-                yield role, "APP_CREDENTIAL_DIR", "/run/db", "credentials/app", True
-                yield (
-                    "pyewit-migrator",
-                    "MIGRATOR_CREDENTIAL_DIR",
-                    "/run/db",
-                    "credentials/migrator",
-                    True,
-                )
-        if role == "postgres":
-            yield role, "POSTGRES_DIR", "/var/lib/postgresql/data", "postgres", False
-            for login in ("app", "migrator"):
-                yield (
-                    role,
-                    login.upper() + "_CREDENTIAL_DIR",
-                    "/run/pyewit-" + login,
-                    "credentials/" + login,
-                    False,
-                )
+        writer = out[role + "-init"] = {}
+        reader = out[role] = {}
+        if role in DATA:
+            reader[role + "data"] = ("/var/lib/pyewit/" + DATA[role], True)
+            writer[role + "data"] = ("/storage/" + role + "data", True)
+        if role in {"gateway", "platform"}:
+            reader[role + "keys"] = ("/run/secrets", False)
+            for name in (role + "keys", role + "admin"):
+                writer[name] = ("/storage/" + name, True)
+        volumes.update(writer)
+    if "platform" in roles:
+        out["pyewit-migrator"] = {"platformkeys": ("/run/secrets", False)}
+        if package != "platform-external-db":
+            out["postgres"] = {k: (path, True) for k, path in PG.items()}
+            volumes.update(PG)
+        for name in ("platform", "pyewit-migrator", "platform-init"):
+            if package == "platform-external-db":
+                out[name]["ca"] = ("/run/db/ca.pem", False)
+            else:
+                login = "app" if name == "platform" else "migrator"
+                out[name][login + "auth"] = ("/run/db", False)
+    out["storage-check"] = {k: ("/check/" + k, False) for k in volumes}
+    return out
 
 
-def model(package, overrides):
-    environment = {
+def verify_model(package, doc, project):
+    want = expected(package)
+    volumes = doc["volumes"]
+    require(set(volumes) == set(want["storage-check"]), "volume set")
+    for key, v in volumes.items():
+        require(
+            v["name"] == project + "_" + key
+            and not v.get("external")
+            and not v.get("driver_opts")
+            and v.get("driver", "local") == "local",
+            "physical volume",
+        )
+    require(want.keys() == doc["services"].keys(), "service set")
+    for name, s in doc["services"].items():
+        mounts = s["volumes"]
+        require(len(mounts) == len(want[name]), "mount count")
+        for m in mounts:
+            key = m["source"]
+            if m["type"] == "bind":
+                require(not m.get("bind", {}).get("create_host_path"), "CA creation")
+                key = "ca"
+            else:
+                require(
+                    m["type"] == "volume" and m.get("volume", {}).get("nocopy") is True,
+                    "volume copy",
+                )
+            require(
+                want[name].pop(key, None)
+                == (m["target"], not m.get("read_only", False)),
+                "mount boundary",
+            )
+        if name == "postgres":
+            require(
+                s["depends_on"]["storage-check"]["condition"]
+                == "service_completed_successfully",
+                "cluster gate",
+            )
+            continue
+        if name in USERS or name == "pyewit-migrator":
+            uid = USERS.get(name, 10001)
+            require(
+                s["user"] == f"{uid}:{uid}" and not s.get("cap_add"), "service user"
+            )
+        else:
+            require(s["user"] == "0:0" and s["restart"] == "no", "temporary process")
+        if name == "storage-check":
+            require(
+                s["network_mode"] == "none" and s["cap_add"] == ["DAC_OVERRIDE"],
+                "offline check",
+            )
+            continue
+        parent = name + "-init"
+        if name == "platform":
+            parent = "pyewit-migrator"
+        if name == "pyewit-migrator":
+            parent = "platform-init"
+        if name.endswith("-init"):
+            parent = (
+                "platform-init" if "platform" in doc["services"] else "storage-check"
+            )
+            if name == "platform-init":
+                parent = (
+                    "postgres" if "postgres" in doc["services"] else "storage-check"
+                )
+        required = (
+            "service_healthy"
+            if parent == "postgres"
+            else "service_completed_successfully"
+        )
+        require(
+            s.get("depends_on", {}).get(parent, {}).get("condition") == required,
+            "startup gate",
+        )
+
+
+def live_mounts(snapshot, doc):
+    for name, item in snapshot.items():
+        declared = doc["services"][name]
+        actual = item["Mounts"]
+        require(len(actual) == len(declared["volumes"]), "anonymous or missing mount")
+        for m in declared["volumes"]:
+            (found,) = [a for a in actual if a["Destination"] == m["target"]]
+            source = (
+                doc["volumes"][m["source"]]["name"]
+                if m["type"] == "volume"
+                else m["source"]
+            )
+            require(
+                found["Type"] == m["type"]
+                and found.get("Name", found["Source"]) == source
+                and found["RW"] != m.get("read_only", False),
+                "live mount",
+            )
+        if name != "postgres":
+            require(item["Config"]["User"] == declared["user"], "actual user")
+
+
+def model(package, overrides=None):
+    env = {
         "PATH": os.environ["PATH"],
         "HOME": "/nonexistent",
         "DOCKER_HOST": "unix:///nonexistent/docker.sock",
@@ -74,7 +163,6 @@ def model(package, overrides):
         "PYEWIT_MIGRATOR_PASSWORD": "sample-migration",
         "PYEWIT_DB_ADDRESS": "example.invalid:5432",
     }
-    source = Path("compose", package + ".yaml").read_text()
     result = subprocess.run(
         [
             "docker",
@@ -90,41 +178,17 @@ def model(package, overrides):
             "--format",
             "json",
         ],
-        env=environment | {"PYEWIT_" + k: v for k, v in overrides.items()},
-        input=source,
-        text=True,
+        env=env | (overrides or {}),
+        input=Path("compose", package + ".yaml").read_text(),
         capture_output=True,
-        timeout=30,
         check=True,
+        text=True,
+        timeout=30,
     )
     require(not result.stderr, "unexpected Compose warning")
-    return json.loads(result.stdout)["services"]
-
-
-def failures():
-    failed = set()
-    for package, roles in PACKAGES.items():
-        required = list(slots(roles))
-        values = {key: "/test/" + key.lower() for _, key, *_ in required}
-        cases = [{}, dict.fromkeys(values, ""), {"DATA_ROOT": "/test/ignored"}, values]
-        cases.extend({key: value} for key, value in values.items())
-        for case in cases:
-            services = model(package, case)
-            for role, key, target, suffix, ro in required:
-                try:
-                    host_mount(
-                        services.get(role, {}),
-                        target,
-                        case.get(key) or "/opt/pyewit/" + suffix,
-                        ro,
-                    )
-                except RuntimeError:
-                    failed.add((package, role, key))
-    return sorted(failed)
+    return json.loads(result.stdout)
 
 
 if __name__ == "__main__":
-    problems = failures()
-    for problem in problems:
-        print("Missing or incorrect host bind", *problem)
-    raise SystemExit(bool(problems))
+    for package in ROLES:
+        verify_model(package, model(package), "sample")

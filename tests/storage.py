@@ -49,9 +49,9 @@ def volume(project, name, script, user="0:0"):
 
 def role_data(project, snapshot, initial):
     for role in {"gateway", "runner", "sandboxmanager"} & snapshot.keys():
-        # These processes only validate their paths. Exercise actual writes as their UID.
-        (mount,) = snapshot[role]["Mounts"]
-        name = "pyewit" + role + "data"
+        name = role + "data"
+        uid = {"gateway": 10002, "runner": 10003, "sandboxmanager": 10004}[role]
+        (mount,) = [v for v in snapshot[role]["Mounts"] if v["RW"]]
         require(mount["Name"] == project + "_" + name, "shared role volume")
         action = (
             "echo " + role + " > marker" if initial else "test $(cat marker) = " + role
@@ -59,8 +59,8 @@ def role_data(project, snapshot, initial):
         volume(
             project,
             name,
-            "test $(stat -c %u:%a .) = 65532:700 && " + action,
-            "65532:65532",
+            f"test $(stat -c %u:%a .) = {uid}:700 && " + action,
+            f"{uid}:{uid}",
         )
 
 
@@ -71,8 +71,8 @@ def identity(project, db):
         ),
         volume(
             project,
-            "pyewitkeys",
-            "test $(stat -c %u:%a .) = 65532:700 && test $(stat -c %u:%a *.key) = 65532:400 && sha256sum *.key",
+            "platformkeys",
+            "test $(stat -c %u:%a .) = 10001:700 && test $(stat -c %u:%a *.key) = 10001:400 && sha256sum *.key",
         ),
     )
 
@@ -151,7 +151,7 @@ def isolated(project, base, env, original):
             all(a != b for a, b in zip(identity(other, db), original, strict=True)),
             "shared installation",
         )
-        for store in ["pyewitappauth", "pyewitmigratorauth"]:
+        for store in ["appauth", "migratorauth"]:
             require(
                 volume(project, store, "sha256sum password")
                 != volume(other, store, "sha256sum password"),
@@ -165,13 +165,13 @@ def faults(compose, project, db):
     checksum = sql(db, "SELECT checksum FROM pyewit.history WHERE version=1")
     sql(db, "UPDATE pyewit.history SET checksum='fault' WHERE version=1")
 
-    def denied():
+    def denied(failed="pyewit-migrator"):
         result = compose("up", "--pull", "never", "-d", check=False)
         require(
             result.returncode and not compose("ps", "-q", "platform").stdout.strip(),
             "Platform started after failure",
         )
-        job = inspect(compose("ps", "-aq", "pyewit-migrator").stdout.strip())
+        job = inspect(compose("ps", "-aq", failed).stdout.strip())
         require(job["State"]["ExitCode"] == 2, "expected migration failure")
 
     compose("down")
@@ -184,39 +184,39 @@ def faults(compose, project, db):
     sql(db, f"UPDATE pyewit.history SET checksum='{checksum}' WHERE version=1")
     compose("down")
     for store, damage, repair in [
-        ("pyewitkeys", "mv *.key offline", "test ! -e *.key; mv offline keyname"),
-        ("pyewitkeys", "chmod 755 .", "chmod 700 ."),
-        ("pyewitkeys", "chmod 600 *.key", "chmod 400 *.key"),
-        ("pyewitkeys", "chown 999:999 *.key", "chown 65532:65532 *.key"),
-        ("pyewitkeys", "ln *.key duplicate", "unlink duplicate"),
+        ("platformkeys", "mv *.key offline", "test ! -e *.key; mv offline keyname"),
+        ("platformkeys", "chmod 755 .", "chmod 700 ."),
+        ("platformkeys", "chmod 600 *.key", "chmod 400 *.key"),
+        ("platformkeys", "chown 999:999 *.key", "chown 10001:10001 *.key"),
+        ("platformkeys", "ln *.key duplicate", "unlink duplicate"),
         (
-            "pyewitpostgresdata",
+            "cluster",
             "mv cluster/pyewit-storage offline",
             "test ! -e cluster/pyewit-storage; mv offline cluster/pyewit-storage",
         ),
         (
-            "pyewitpostgresdata",
-            "echo foreign-1 > cluster/pyewit-storage",
-            "test $(cat cluster/pyewit-storage) = foreign-1; echo pyewit-v1 > cluster/pyewit-storage",
+            "cluster",
+            "cp -p cluster/pyewit-storage saved; echo foreign-1 > cluster/pyewit-storage",
+            "test $(cat cluster/pyewit-storage) = foreign-1; mv saved cluster/pyewit-storage",
         ),
-        ("pyewitpostgresdata", "chmod 750 cluster", "chmod 700 cluster"),
-        ("pyewitpostgresdata", "chown 0 cluster", "chown 999 cluster"),
+        ("cluster", "chmod 750 cluster", "chmod 700 cluster"),
+        ("cluster", "chown 0 cluster", "chown 999 cluster"),
         (
-            "pyewitappauth",
+            "appauth",
             "mv password offline",
             "test ! -e password; mv offline password",
         ),
-        ("pyewitmigratorauth", "chmod 644 password", "chmod 640 password"),
+        ("migratorauth", "chmod 644 password", "chmod 640 password"),
         (
-            "pyewitpostgresdata",
+            "cluster",
             "mv cluster/PG_VERSION offline",
             "test ! -e cluster/PG_VERSION; mv offline cluster/PG_VERSION",
         ),
     ]:
-        key = volume(project, "pyewitkeys", "echo *.key")
+        key = volume(project, "platformkeys", "echo *.key")
         volume(project, store, damage)
-        if store == "pyewitkeys":
-            denied()
+        if store == "platformkeys":
+            denied("storage-check")
         else:
             result = compose("run", "--rm", "--no-deps", "postgres", check=False)
             require(
@@ -227,7 +227,7 @@ def faults(compose, project, db):
         compose("down")
         volume(project, store, repair.replace("keyname", key))
     # Preserve the owner-only group mapping used by the official PostgreSQL image.
-    volume(project, "pyewitpostgresdata", "chgrp 0 cluster")
+    volume(project, "cluster", "chgrp 0 cluster")
 
 
 def configuration(compose, values, services, base, directory, clean):
@@ -276,7 +276,9 @@ def configuration(compose, values, services, base, directory, clean):
             "PYEWIT_APP_PASSWORD",
             "PYEWIT_MIGRATOR_PASSWORD",
         ):
-            if key in values:
+            if key in values and (
+                key.endswith("POSTGRES_PASSWORD") or "PYEWIT_DB_CA_FILE" in values
+            ):
                 require(
                     service["environment"][key] == "masked",
                     "manager could replace blank value",
@@ -288,7 +290,11 @@ def configuration(compose, values, services, base, directory, clean):
         ]:
             if secret in values:
                 require(
-                    (values[secret] in env) == (name == owner),
+                    (values[secret] in env)
+                    == (
+                        name == owner
+                        or (name == "platform-init" and owner == "pyewit-migrator")
+                    ),
                     "secret crossed boundary",
                 )
         if name == "postgres":
@@ -340,7 +346,7 @@ def configuration(compose, values, services, base, directory, clean):
                     settings=values | {"PYEWIT_DB_CA_FILE": path},
                 ).stdout
             )["services"]
-            for role in ("platform", "pyewit-migrator"):
+            for role in ("platform", "pyewit-migrator", "platform-init"):
                 mounts = [
                     m
                     for m in clients[role]["volumes"]
@@ -355,45 +361,26 @@ def configuration(compose, values, services, base, directory, clean):
                     and not mounts[0].get("bind", {}).get("create_host_path"),
                     "unsafe CA mount",
                 )
-    # Check the currently configurable host paths independently of the
-    # container settings. A changed destination cannot prove a host override.
-    hosts = {
-        "PYEWIT_KEY_DIR": "/test/keys",
-        "PYEWIT_POSTGRES_DIR": "/test/data",
-        "PYEWIT_APP_CREDENTIAL_DIR": "/test/app",
-        "PYEWIT_MIGRATOR_CREDENTIAL_DIR": "/test/migrator",
-    }
-
-    def override(settings):
-        return json.loads(
-            compose(
-                "config", "--format", "json", env_file=False, settings=values | settings
-            ).stdout
-        )["services"]
-
-    parsed = override(hosts)
-    if "platform" in services:
-        for role in ("platform", "pyewit-migrator"):
-            host_mount(parsed[role], "/run/keys", "/test/keys", role == "platform")
-    if "postgres" in services:
-        host_mount(parsed["postgres"], "/var/lib/postgresql/data", "/test/data")
-        for login, role in (("app", "platform"), ("migrator", "pyewit-migrator")):
-            host_mount(parsed["postgres"], "/run/pyewit-" + login, "/test/" + login)
-            host_mount(parsed[role], "/run/db", "/test/" + login, True)
-
-    # These settings currently change only the in-container destinations.
-    # The separate host acceptance probe reports the missing host origins.
-    for role, key in (
-        ("gateway", "GATEWAY_DATA"),
-        ("runner", "RUNNER_DATA"),
-        ("sandboxmanager", "SANDBOX_ROOT"),
-    ):
-        if role in services:
-            path = "/test/" + role
-            changed = override({"PYEWIT_" + key: path})
-            (before,) = services[role]["volumes"]
-            (after,) = changed[role]["volumes"]
-            require(
-                after == before | {"target": path},
-                "unexpected change outside the container destination",
-            )
+    removed = (
+        "KEY_DIR",
+        "POSTGRES_DIR",
+        "APP_CREDENTIAL_DIR",
+        "MIGRATOR_CREDENTIAL_DIR",
+        "GATEWAY_DATA",
+        "GATEWAY_KEY_FILE",
+        "RUNNER_DATA",
+        "SANDBOX_ROOT",
+        "DATA_ROOT",
+        "PLATFORM_KEYS_DIR",
+        "GATEWAY_KEYS_DIR",
+        "GATEWAY_DIR",
+        "RUNNER_DIR",
+        "MANAGER_DIR",
+    )
+    settings = values | {"PYEWIT_" + k: "/test/" + k for k in removed}
+    parsed = json.loads(
+        compose("config", "--format", "json", env_file=False, settings=settings).stdout
+    )
+    require(
+        services == parsed["services"], "obsolete settings changed the installation"
+    )

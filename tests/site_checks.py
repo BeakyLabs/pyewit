@@ -90,7 +90,7 @@ def check_platform(package, phase, platform, migrator, proxy):
         image = platform["Image"]
         require(re.fullmatch("sha256:[0-9a-f]{64}", image), "invalid image ID")
         report["image"] = image
-        require(user == "65532:65532" and migrator["Image"] == image, "image or user")
+        require(user == "10001:10001" and migrator["Image"] == image, "image or user")
         report["user"] = user
         report["stage"] = "inventory"
         inventory(platform["Id"], report)
@@ -115,7 +115,7 @@ def verify_sites(directory, candidate):
             )
             require(
                 report["stage"] == "complete"
-                and report["user"] == "65532:65532"
+                and report["user"] == "10001:10001"
                 and (report["image"] == candidate) == (phase == "final"),
                 "unverified Platform site",
             )
