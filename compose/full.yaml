@@ -25,6 +25,12 @@ services:
       PYEWIT_SANDBOXMANAGER_GID: ${PYEWIT_SANDBOXMANAGER_GID:-10004}
     volumes:
       - type: volume
+        source: membership
+        target: /check/membership
+        read_only: true
+        volume:
+          nocopy: true
+      - type: volume
         source: platformkeys
         target: /check/platformkeys
         read_only: true
@@ -141,7 +147,7 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    command: [init]
+    command: [init, platform, gateway, runner, sandboxmanager]
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
     group_add: ["999"]
     networks: [database]
@@ -159,6 +165,12 @@ services:
       PYEWIT_DB_TLS: disable
       PYEWIT_DB_PASSWORD_FILE: /run/db/password
     volumes:
+      - type: volume
+        source: membership
+        target: /storage/membership
+        read_only: false
+        volume:
+          nocopy: true
       - type: volume
         source: platformkeys
         target: /storage/platformkeys
@@ -187,7 +199,13 @@ services:
     security_opt: ["no-new-privileges:true"]
     command: [serve]
     depends_on:
+      platform-init:
+        condition: service_completed_successfully
       gateway-init:
+        condition: service_completed_successfully
+      runner-init:
+        condition: service_completed_successfully
+      sandboxmanager-init:
         condition: service_completed_successfully
     environment:
       PYEWIT_PROJECT: ${COMPOSE_PROJECT_NAME}
@@ -219,7 +237,7 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    command: [init]
+    command: [init, platform, gateway, runner, sandboxmanager]
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
     network_mode: none
     depends_on:
@@ -233,6 +251,12 @@ services:
       PYEWIT_GATEWAY_UID: ${PYEWIT_GATEWAY_UID:-10002}
       PYEWIT_GATEWAY_GID: ${PYEWIT_GATEWAY_GID:-10002}
     volumes:
+      - type: volume
+        source: membership
+        target: /storage/membership
+        read_only: true
+        volume:
+          nocopy: true
       - type: volume
         source: gatewaydata
         target: /storage/gatewaydata
@@ -261,7 +285,13 @@ services:
     security_opt: ["no-new-privileges:true"]
     command: [serve]
     depends_on:
+      platform-init:
+        condition: service_completed_successfully
+      gateway-init:
+        condition: service_completed_successfully
       runner-init:
+        condition: service_completed_successfully
+      sandboxmanager-init:
         condition: service_completed_successfully
     environment:
       PYEWIT_PROJECT: ${COMPOSE_PROJECT_NAME}
@@ -286,7 +316,7 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    command: [init]
+    command: [init, platform, gateway, runner, sandboxmanager]
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
     network_mode: none
     depends_on:
@@ -300,6 +330,12 @@ services:
       PYEWIT_RUNNER_UID: ${PYEWIT_RUNNER_UID:-10003}
       PYEWIT_RUNNER_GID: ${PYEWIT_RUNNER_GID:-10003}
     volumes:
+      - type: volume
+        source: membership
+        target: /storage/membership
+        read_only: true
+        volume:
+          nocopy: true
       - type: volume
         source: runnerdata
         target: /storage/runnerdata
@@ -317,6 +353,12 @@ services:
     command: [serve]
     network_mode: none
     depends_on:
+      platform-init:
+        condition: service_completed_successfully
+      gateway-init:
+        condition: service_completed_successfully
+      runner-init:
+        condition: service_completed_successfully
       sandboxmanager-init:
         condition: service_completed_successfully
     environment:
@@ -342,7 +384,7 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    command: [init]
+    command: [init, platform, gateway, runner, sandboxmanager]
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
     network_mode: none
     depends_on:
@@ -356,6 +398,12 @@ services:
       PYEWIT_SANDBOXMANAGER_UID: ${PYEWIT_SANDBOXMANAGER_UID:-10004}
       PYEWIT_SANDBOXMANAGER_GID: ${PYEWIT_SANDBOXMANAGER_GID:-10004}
     volumes:
+      - type: volume
+        source: membership
+        target: /storage/membership
+        read_only: true
+        volume:
+          nocopy: true
       - type: volume
         source: sandboxmanagerdata
         target: /storage/sandboxmanagerdata
@@ -375,6 +423,12 @@ services:
     networks: [database]
     depends_on:
       platform-init:
+        condition: service_completed_successfully
+      gateway-init:
+        condition: service_completed_successfully
+      runner-init:
+        condition: service_completed_successfully
+      sandboxmanager-init:
         condition: service_completed_successfully
     environment:
       PYEWIT_PROJECT: ${COMPOSE_PROJECT_NAME}
@@ -555,6 +609,7 @@ services:
       storage-check:
         condition: service_completed_successfully
 volumes:
+  membership: {}
   platformkeys: {}
   platformadmin: {}
   gatewaydata: {}

@@ -21,6 +21,12 @@ services:
       PYEWIT_SANDBOXMANAGER_GID: ${PYEWIT_SANDBOXMANAGER_GID:-10004}
     volumes:
       - type: volume
+        source: membership
+        target: /check/membership
+        read_only: true
+        volume:
+          nocopy: true
+      - type: volume
         source: runnerdata
         target: /check/runnerdata
         read_only: true
@@ -43,6 +49,8 @@ services:
     command: [serve]
     depends_on:
       runner-init:
+        condition: service_completed_successfully
+      sandboxmanager-init:
         condition: service_completed_successfully
     environment:
       PYEWIT_PROJECT: ${COMPOSE_PROJECT_NAME}
@@ -67,7 +75,7 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    command: [init]
+    command: [init, runner, sandboxmanager]
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
     network_mode: none
     depends_on:
@@ -81,6 +89,12 @@ services:
       PYEWIT_RUNNER_UID: ${PYEWIT_RUNNER_UID:-10003}
       PYEWIT_RUNNER_GID: ${PYEWIT_RUNNER_GID:-10003}
     volumes:
+      - type: volume
+        source: membership
+        target: /storage/membership
+        read_only: false
+        volume:
+          nocopy: true
       - type: volume
         source: runnerdata
         target: /storage/runnerdata
@@ -98,6 +112,8 @@ services:
     command: [serve]
     network_mode: none
     depends_on:
+      runner-init:
+        condition: service_completed_successfully
       sandboxmanager-init:
         condition: service_completed_successfully
     environment:
@@ -123,11 +139,11 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    command: [init]
+    command: [init, runner, sandboxmanager]
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
     network_mode: none
     depends_on:
-      storage-check:
+      runner-init:
         condition: service_completed_successfully
     environment:
       PYEWIT_PROJECT: ${COMPOSE_PROJECT_NAME}
@@ -138,11 +154,18 @@ services:
       PYEWIT_SANDBOXMANAGER_GID: ${PYEWIT_SANDBOXMANAGER_GID:-10004}
     volumes:
       - type: volume
+        source: membership
+        target: /storage/membership
+        read_only: true
+        volume:
+          nocopy: true
+      - type: volume
         source: sandboxmanagerdata
         target: /storage/sandboxmanagerdata
         read_only: false
         volume:
           nocopy: true
 volumes:
+  membership: {}
   runnerdata: {}
   sandboxmanagerdata: {}

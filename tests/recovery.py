@@ -1,5 +1,7 @@
 """Destructive cases confined to randomly named projects created by compose.py."""
 
+import hashlib
+import json
 import secrets
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
@@ -232,6 +234,86 @@ def gateway_faults(compose, project, slots, values):
     print("gateway loss and maintenance OK", flush=True)
 
 
+def membership(project):
+    raw = volume(
+        project,
+        "membership",
+        "test $(stat -c %u:%g:%a .) = 0:0:700; test $(stat -c %u:%g:%a manifest) = 0:0:400; cat manifest",
+    )
+    record = json.loads(raw)
+    require(
+        set(record) == {"Installation", "Roles", "SQL"} and raw == encode(record),
+        "manifest format",
+    )
+    return raw
+
+
+def encode(record):
+    def canonical():
+        return json.dumps(record, separators=(",", ":"), sort_keys=True)
+
+    record["Installation"] = ""
+    record["Installation"] = hashlib.sha256(canonical().encode()).hexdigest()
+    return canonical()
+
+
+def sql_mismatch(compose, project, slots, external, original):
+    # Keep every physical role and the SQL key proof valid. Alter only the
+    # expected database UUID and recompute the installation ID independently.
+    compose("down")
+    raw = membership(project)
+    doc = json.loads(raw)
+    require(doc["SQL"] == original[0].split("|")[0], "wrong manifest SQL")
+    doc["SQL"] = ("0" if doc["SQL"][0] != "0" else "1") + doc["SQL"][1:]
+
+    def replace(data):
+        require("'" not in data, "unsafe fixture")
+        volume(project, "membership", f"printf %s '{data}' > manifest")
+
+    replace(encode(doc))
+    static = set(slots) - {"cluster"}
+    before = fingerprint(project, static)
+    failed = compose("up", "--pull", "never", "-d", check=False)
+    require(
+        failed.returncode
+        and "SQL installation mismatch" in compose("logs", "platform-init").stdout,
+        "wrong SQL acceptance or cause",
+    )
+    for name in ("platform", "pyewit-migrator"):
+        state = inspect(compose("ps", "-aq", name).stdout.strip())["State"]
+        require(state["Status"] == "created", "SQL mismatch started a client")
+    db = external or compose("ps", "-q", "postgres").stdout.strip()
+    require(
+        identity(project, db) == original and fingerprint(project, static) == before,
+        "SQL mismatch changed storage",
+    )
+    compose("down")
+    replace(raw)
+    print("external" if external else "local", "SQL mismatch OK", flush=True)
+
+
+def manifest_faults(compose, project, slots):
+    compose("down")
+    saved = membership(project)
+    for damage, repair in (
+        ("mv manifest manifest.new", "mv manifest.new manifest"),
+        ("chmod 644 manifest", "chmod 400 manifest"),
+        ("printf '{' >manifest", f"printf %s '{saved}' >manifest"),
+        (
+            "unlink manifest; chmod 755 .",
+            f"chmod 700 .; printf %s '{saved}' >manifest; chmod 400 manifest",
+        ),
+    ):
+        volume(project, "membership", damage)
+        require(
+            "installation membership mismatch" in rejected(compose, project, slots),
+            "manifest failure cause",
+        )
+        volume(project, "membership", repair)
+    require(membership(project) == saved, "manifest not restored")
+    print("manifest damage OK", flush=True)
+
+
 def recovery(compose, project, slots, base, env):
     # Snapshot all volumes of a cleanly stopped full installation. Transfer key
     # material separately. Re-associate the copies offline, never the originals.
@@ -250,6 +332,7 @@ def recovery(compose, project, slots, base, env):
 
     db = compose("ps", "-q", "postgres").stdout.strip()
     before = identity(project, db)
+    binding = membership(project)
     compose("stop", "platform", "gateway")
     for role in ("platform", "gateway"):
         maintenance(compose, role, "rotate", "1")
@@ -257,6 +340,7 @@ def recovery(compose, project, slots, base, env):
             maintenance(compose, role, "rotate", "1", check=False).returncode == 2,
             "obsolete version accepted",
         )
+    require(membership(project) == binding, "rotation changed membership")
     after = identity(project, db)
     require(
         before[0].split("|")[0] == after[0].split("|")[0]
@@ -300,7 +384,8 @@ def recovery(compose, project, slots, base, env):
         target("up", "--pull", "never", "-d", "--wait", "--wait-timeout", "120")
         restored = target("ps", "-q", "postgres").stdout.strip()
         require(
-            identity(other, restored) == after
+            membership(other) == binding
+            and identity(other, restored) == after
             and sql(
                 restored,
                 "SELECT count(*) FROM pyewit.organizations WHERE state='ready'",

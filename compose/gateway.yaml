@@ -19,6 +19,12 @@ services:
       PYEWIT_GATEWAY_GID: ${PYEWIT_GATEWAY_GID:-10002}
     volumes:
       - type: volume
+        source: membership
+        target: /check/membership
+        read_only: true
+        volume:
+          nocopy: true
+      - type: volume
         source: gatewaydata
         target: /check/gatewaydata
         read_only: true
@@ -78,7 +84,7 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    command: [init]
+    command: [init, gateway]
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
     network_mode: none
     depends_on:
@@ -92,6 +98,12 @@ services:
       PYEWIT_GATEWAY_UID: ${PYEWIT_GATEWAY_UID:-10002}
       PYEWIT_GATEWAY_GID: ${PYEWIT_GATEWAY_GID:-10002}
     volumes:
+      - type: volume
+        source: membership
+        target: /storage/membership
+        read_only: false
+        volume:
+          nocopy: true
       - type: volume
         source: gatewaydata
         target: /storage/gatewaydata
@@ -111,6 +123,7 @@ services:
         volume:
           nocopy: true
 volumes:
+  membership: {}
   gatewaydata: {}
   gatewaykeys: {}
   gatewayadmin: {}

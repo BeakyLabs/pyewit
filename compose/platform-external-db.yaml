@@ -19,6 +19,12 @@ services:
       PYEWIT_PLATFORM_GID: ${PYEWIT_PLATFORM_GID:-10001}
     volumes:
       - type: volume
+        source: membership
+        target: /check/membership
+        read_only: true
+        volume:
+          nocopy: true
+      - type: volume
         source: platformkeys
         target: /check/platformkeys
         read_only: true
@@ -86,7 +92,7 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    command: [init]
+    command: [init, platform]
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
     depends_on:
       storage-check:
@@ -103,6 +109,12 @@ services:
       PYEWIT_DB_TLS: ${PYEWIT_DB_TLS:-verify-full}
       PYEWIT_DB_CA: /run/db/ca.pem
     volumes:
+      - type: volume
+        source: membership
+        target: /storage/membership
+        read_only: false
+        volume:
+          nocopy: true
       - type: volume
         source: platformkeys
         target: /storage/platformkeys
@@ -159,6 +171,7 @@ services:
         bind:
           create_host_path: false
 volumes:
+  membership: {}
   platformkeys: {}
   platformadmin: {}
 networks:

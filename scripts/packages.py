@@ -73,11 +73,17 @@ def identity(role):
     }
 
 
-def dependency(name):
-    condition = (
-        "service_healthy" if name == "postgres" else "service_completed_successfully"
+def dependency(*names):
+    return "    depends_on:\n" + "".join(
+        f"      {name}:\n        condition: "
+        + (
+            "service_healthy"
+            if name == "postgres"
+            else "service_completed_successfully"
+        )
+        + "\n"
+        for name in names
     )
-    return f"    depends_on:\n      {name}:\n        condition: {condition}\n"
 
 
 def postgres():
@@ -135,16 +141,19 @@ def service(name, role, roles, local):
     if guard:
         group = roles + (["postgres"] if local else [])
         args = ["check", *group]
+        mounts += mount("membership", "/check/membership", True)
         extra += "    cap_add: [DAC_OVERRIDE]\n"
         for component in group:
             for store in STORES[component]:
                 mounts += mount(store, "/check/" + store, True)
     elif init:
-        after = "storage-check"
+        args.extend(roles)
+        after = "storage-check" if role == roles[0] else roles[0] + "-init"
+        mounts += mount("membership", "/storage/membership", role != roles[0])
         extra += "    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]\n"
         mounts += "".join(mount(k, "/storage/" + k) for k in STORES[role])
     else:
-        after = role + "-init"
+        after = None
         if role in TARGETS:
             key, path = TARGETS[role]
             env["PYEWIT_" + key] = "/var/lib/pyewit/" + path
@@ -178,10 +187,10 @@ def service(name, role, roles, local):
             extra += "    networks: [database]\n"
             if init:
                 after = "postgres"
-    elif init and "platform" in roles:
-        after = "platform-init"
     if after:
         extra += dependency(after)
+    elif not guard:
+        extra += dependency(*(r + "-init" for r in roles))
     prefix = "${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}"
     version = "${PYEWIT_VERSION:-0.3.0}"
     if name == "platform":
@@ -210,7 +219,7 @@ def package(roles, local=False):
         body += service("pyewit-migrator", "platform", roles, local)
     if local:
         body += postgres()
-    body += "volumes:\n"
+    body += "volumes:\n  membership: {}\n"
     for role in roles + (["postgres"] if local else []):
         body += "".join("  " + store + ": {}\n" for store in STORES[role])
     if "platform" in roles:

@@ -23,6 +23,9 @@ func (l *lab) administration() {
 		must(t, a.reserve())
 		denied(t, Admin(init))
 		must(t, a.Check(nil, 0))
+		if a.Installation() != "" {
+			t.Fatal("identity before enrollment")
+		}
 		denied(t, a.Check(key, 1))
 		denied(t, a.Change(key, next, 1))
 		run(t, l.admin, "CREATE TABLE public.foreign_table(i int)")
@@ -30,6 +33,10 @@ func (l *lab) administration() {
 		run(t, l.admin, "DROP TABLE public.foreign_table")
 		denied(t, a.register(key))
 		must(t, a.Enroll(key))
+		id := a.Installation()
+		if id == "" {
+			t.Fatal("missing installation")
+		}
 		denied(t, Migrate())
 		denied(t, a.Enroll(key))
 		denied(t, a.Check(nil, 0))
@@ -45,6 +52,9 @@ func (l *lab) administration() {
 		must(t, a.Change(key, next, 1))
 		denied(t, a.Change(key, key, 1))
 		must(t, a.Check(next, 2))
+		if a.Installation() != id {
+			t.Fatal("changed installation")
+		}
 		must(t, conn.Close())
 		denied(t, a.Enroll(key))
 		return nil

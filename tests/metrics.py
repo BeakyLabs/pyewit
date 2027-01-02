@@ -129,6 +129,8 @@ def storage_contract(work, directory, output, instrumented):
             "/failure:rw,size=4096",
             "--tmpfs",
             "/check/runnerdata:rw,mode=0755",
+            "--tmpfs",
+            "/check/membership:rw,mode=0755",
             "--mount",
             f"type=bind,src={binary.resolve()},dst=/probe,readonly",
             "--mount",

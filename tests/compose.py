@@ -13,7 +13,15 @@ from pathlib import Path
 from postgres import IMAGE, database, docker, inspect, sql
 from process import check_migrations
 from proxy_network import NAME, check_live, check_settings, switch_networks, upstream
-from recovery import external_faults, gateway_faults, marker_faults, recovery
+from recovery import (
+    external_faults,
+    gateway_faults,
+    manifest_faults,
+    marker_faults,
+    membership,
+    recovery,
+    sql_mismatch,
+)
 from site_checks import check_platform
 from storage import (
     configuration,
@@ -254,6 +262,11 @@ def verify(package, directory, values, builds, external=None):
         compose("up", "--pull", "never", "-d", env_file=False)
         first = ready()
         live_mounts(first, model)
+        binding = membership(project)
+        require(
+            set(json.loads(binding)["Roles"]) == roles - {"postgres", MIGRATOR},
+            "unexpected manifest roles",
+        )
         managed = check_live(first, proxy, project)
         role_data(project, first, True)
         db = external
@@ -287,6 +300,10 @@ def verify(package, directory, values, builds, external=None):
             ),
             "restart failed",
         )
+        if package in ("platform", "platform-external-db"):
+            sql_mismatch(compose, project, model["volumes"], external, original)
+            compose("up", "--pull", "never", "-d")
+            second = ready()
         if package == "platform":
             faults(compose, project, second["postgres"]["Id"])
         for name in roles - {"postgres", MIGRATOR}:
@@ -301,6 +318,7 @@ def verify(package, directory, values, builds, external=None):
         check_live(final, proxy, project)
 
         def verify_data(snapshot):
+            require(binding == membership(project), "manifest changed")
             role_data(project, snapshot, False)
             if "postgres" in snapshot:
                 require(logins() == passwords, "login files changed")
@@ -352,6 +370,8 @@ def verify(package, directory, values, builds, external=None):
         if proxy:
             switch_networks(compose, ready, values, project, verify_data)
             print(package, "proxy lifecycle OK", flush=True)
+        if package == "node":
+            manifest_faults(compose, project, model["volumes"])
         if package == "full":
             recovery(compose, project, model["volumes"], base, clean | values)
         elif package in ("gateway", "platform", "runner"):

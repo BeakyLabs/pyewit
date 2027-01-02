@@ -44,6 +44,15 @@ func (a adminSession) reserve() error {
 	return a.QueryRowContext(ctx, isolation+" AND current_user='pyewit_migrator'").Scan(&ok)
 }
 
+// An unreadable, missing or ambiguous identity can never match a valid UUID.
+func (a adminSession) Installation() string {
+	var id string
+	if a.QueryRowContext(context.Background(), "SELECT (SELECT installation_id FROM pyewit.installation)").Scan(&id) != nil {
+		return ""
+	}
+	return id
+}
+
 func (a adminSession) Check(key []byte, version int64) error {
 	ctx := context.Background()
 	if version == 0 {

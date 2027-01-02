@@ -30,7 +30,9 @@ def expected(package):
     out = {}
     volumes = set()
     for role in roles:
-        writer = out[role + "-init"] = {}
+        writer = out[role + "-init"] = {
+            "membership": ("/storage/membership", role == roles[0])
+        }
         reader = out[role] = {}
         if role in DATA:
             reader[role + "data"] = ("/var/lib/pyewit/" + DATA[role], True)
@@ -106,28 +108,25 @@ def verify_model(package, doc, project):
                 "offline check",
             )
             continue
-        parent = name + "-init"
+        roles = [GROUPS[k] for k in ROLES[package]]
+        parents = {r + "-init" for r in roles}
         if name == "platform":
-            parent = "pyewit-migrator"
-        if name == "pyewit-migrator":
-            parent = "platform-init"
+            parents = {"pyewit-migrator"}
         if name.endswith("-init"):
-            parent = (
-                "platform-init" if "platform" in doc["services"] else "storage-check"
-            )
-            if name == "platform-init":
-                parent = (
+            require(s["command"] == ["init", *roles], "membership roles")
+            parents = {roles[0] + "-init"}
+            if name == roles[0] + "-init":
+                parents = {
                     "postgres" if "postgres" in doc["services"] else "storage-check"
-                )
-        required = (
-            "service_healthy"
-            if parent == "postgres"
-            else "service_completed_successfully"
-        )
-        require(
-            s.get("depends_on", {}).get(parent, {}).get("condition") == required,
-            "startup gate",
-        )
+                }
+        require(set(s.get("depends_on", {})) == parents, "startup parents")
+        for parent in parents:
+            condition = (
+                "service_healthy"
+                if parent == "postgres"
+                else "service_completed_successfully"
+            )
+            require(s["depends_on"][parent]["condition"] == condition, "startup gate")
 
 
 def live_mounts(snapshot, doc):

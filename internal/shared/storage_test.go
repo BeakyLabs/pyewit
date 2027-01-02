@@ -30,6 +30,14 @@ type simulated struct {
 	crash  bool
 }
 
+const testSQL = "98f0cbac-f6e0-47ee-ba2e-0b9dc35171ab"
+
+func (b simulated) Installation() string {
+	if b.crash {
+		return ""
+	}
+	return testSQL
+}
 func (b simulated) Check(_ []byte, _ int64) error {
 	if b.reject {
 		return errState
@@ -64,6 +72,9 @@ func TestVolumes(t *testing.T) {
 	t.Setenv("PYEWIT_PROJECT", "a")
 	t.Run("markers", testMarkers)
 	t.Run("fields", testMarkerFields)
+	t.Run("manifest", testManifest)
+	t.Run("interruptions", testPublication)
+	t.Run("membership", testBinding)
 	t.Run("package", testPackage)
 	t.Run("database", testCluster)
 	t.Run("keys", testRotation)
@@ -79,6 +90,8 @@ func testPackage(t *testing.T) {
 	g := setup(t, "gateway", dir)
 	r := setup(t, "runner", dir)
 	roles := []string{"gateway", "runner"}
+	manifest := directory(t, dir)
+	args := append([]string{"init"}, roles...)
 	for _, k := range []string{"UID", "GID"} {
 		t.Run(k, func(t *testing.T) {
 			name := "PYEWIT_RUNNER_" + k
@@ -89,21 +102,24 @@ func testPackage(t *testing.T) {
 		})
 	}
 	pass(t, inspect(dir, roles))
-	pass(t, g.execute([]string{"init"}, nil))
+	pass(t, g.manage(manifest, args, nil))
+	pass(t, g.manage(manifest, args, nil))
 	fail(t, inspect(dir, roles))
 	if !r.fresh() {
 		t.Fatal("another volume changed")
 	}
-	pass(t, r.start(nil))
+	pass(t, r.manage(manifest, args, nil))
 	pass(t, inspect(dir, roles))
-	fail(t, g.execute([]string{"owner", "1", "2"}, nil))
+	m, e := loadMembership(manifest)
+	pass(t, e)
+	fail(t, g.execute([]string{"owner", "1", "2"}, nil, m))
 	for _, args := range [][]string{{}, {"unknown"}, {"bad", "v"}, {"bad", "a", "b"}, {"owner", "0", "1"}, {"owner", "1", "0"}, {"rotate", "1"}} {
-		fail(t, r.execute(args, nil))
+		fail(t, r.execute(args, nil, m))
 	}
 	pass(t, g.rotate("1", nil))
 	newG := g
 	newG.owner = owner{101, 202}
-	pass(t, newG.execute([]string{"owner", "10002", "10002"}, nil))
+	pass(t, newG.execute([]string{"owner", "10002", "10002"}, nil, m))
 	fail(t, g.existing())
 	pass(t, g.reassign(newG.owner))
 	pass(t, r.reassign(r.owner))
@@ -120,31 +136,31 @@ func testPackage(t *testing.T) {
 	for _, p := range []string{g.data, g.keys} {
 		pass(t, os.RemoveAll(p))
 		pass(t, os.Mkdir(p, 0755))
-		fail(t, g.start(nil))
+		fail(t, g.start(nil, randomID()))
 		if !pristine(p) {
 			t.Fatal("regenerated")
 		}
 	}
 	pass(t, os.RemoveAll(g.admin))
 	pass(t, os.Mkdir(g.admin, 0755))
-	pass(t, g.start(nil))
+	pass(t, g.start(nil, randomID()))
 }
 
 func testRotation(t *testing.T) {
 	s := setup(t, "platform", t.TempDir())
 	db := simulated{}
 	fail(t, s.rotate("1", db))
-	fail(t, s.start(simulated{reject: true}))
+	fail(t, s.start(simulated{reject: true}, randomID()))
 	if !s.fresh() {
 		t.Fatal("database rejection changed disks")
 	}
-	pass(t, s.start(db))
-	pass(t, s.start(db))
+	pass(t, s.start(db, randomID()))
+	pass(t, s.reuse(db))
 	fail(t, s.rotate("0", db))
 	fail(t, s.rotate("1", simulated{reject: true}))
 	pass(t, s.existing())
 	fail(t, s.rotate("1", simulated{crash: true}))
-	fail(t, s.start(db))
+	fail(t, s.reuse(db))
 	old, err := s.active()
 	pass(t, err)
 	pending := filepath.Join(s.admin, "pending")
@@ -201,7 +217,8 @@ func testCluster(t *testing.T) {
 		pass(t, os.Mkdir(path, 0755))
 	}
 	pass(t, checkPG(dir, "a", true))
-	setup(t, "platform", dir)
+	platform := setup(t, "platform", dir)
+	manifest := directory(t, dir)
 	pass(t, inspect(dir, []string{"platform", "postgres"}))
 	fail(t, inspect(dir, []string{"postgres"}))
 	fail(t, checkPG(dir, "a", false))
@@ -244,13 +261,15 @@ func testCluster(t *testing.T) {
 	check()
 	file(marker, seal+"\n", 0600)
 	pass(t, checkPG(dir, "a", false))
+	pass(t, platform.manage(manifest, []string{"init", "platform"}, simulated{}))
+	pass(t, inspect(dir, []string{"platform", "postgres"}))
 	pass(t, os.Chown(cluster, 999, 0))
 	pass(t, checkPG(dir, "a", false))
 }
 
 func testFaults(t *testing.T) {
 	s := setup(t, "gateway", t.TempDir())
-	pass(t, s.initialize())
+	pass(t, s.initialize(randomID()))
 	info, err := s.marker(s.admin)
 	pass(t, err)
 	for _, damage := range []record{{}, {Role: s.role}, {Role: s.role, Project: s.project}} {
@@ -285,7 +304,7 @@ func testFaults(t *testing.T) {
 	pass(t, os.Remove(path))
 	pass(t, os.Rename(path+"x", path))
 	pass(t, os.Mkdir(path+".new", 0700))
-	fail(t, s.initialize())
+	fail(t, s.initialize(randomID()))
 	pass(t, os.Remove(path+".new"))
 	pass(t, os.Mkdir(s.archive(1), 0700))
 	fail(t, s.publish(s.archive(1), b))
@@ -295,8 +314,8 @@ func testFaults(t *testing.T) {
 	pass(t, os.Mkdir(filepath.Join(s.data, "identity.new"), 0700))
 	fail(t, s.mark(info))
 	pass(t, os.RemoveAll(s.data))
-	fail(t, s.initialize())
-	fail(t, s.start(nil))
+	fail(t, s.initialize(randomID()))
+	fail(t, s.start(nil, randomID()))
 	pass(t, os.RemoveAll(s.admin))
 	if s.history(info) || exact(s.admin) {
 		t.Fatal("inaccessible treated as empty")
@@ -305,10 +324,12 @@ func testFaults(t *testing.T) {
 
 func testReaders(t *testing.T) {
 	s := setup(t, "gateway", "/storage")
+	directory(t, "/storage")
+	args := []string{"init", "gateway", "runner"}
 	fail(t, Command("gateway", []string{"bad"}))
 	fail(t, Command("gateway", []string{"bad", "x"}))
-	pass(t, Command("gateway", []string{"init"}))
-	pass(t, Command("gateway", []string{"init"}))
+	pass(t, Command("gateway", args))
+	pass(t, Command("gateway", args))
 	fail(t, Command("gateway", []string{"check", "gateway"}))
 	t.Setenv("PYEWIT_GATEWAY_DATA", s.data)
 	_, err := reader("gateway")
@@ -317,7 +338,7 @@ func testReaders(t *testing.T) {
 	_, err = reader("runner")
 	fail(t, err)
 	r := setup(t, "runner", "/storage")
-	pass(t, Manage("runner", []string{"init"}, nil))
+	pass(t, Manage("runner", args, nil))
 	t.Setenv("PYEWIT_RUNNER_DATA", r.data)
 	f, err := reader("runner")
 	pass(t, err)
@@ -340,11 +361,11 @@ func testInterrupt(t *testing.T) {
 	fail(t, s.enroll(nil))
 	bad := s
 	bad.role = "missing/subdir"
-	fail(t, bad.start(nil))
+	fail(t, bad.start(nil, randomID()))
 	fail(t, s.changeOwner([]string{"/absent"}))
 	fail(t, s.publish("/failure/oversize", make([]byte, 32768)))
 	s = setup(t, "gateway", t.TempDir())
-	pass(t, s.start(nil))
+	pass(t, s.start(nil, randomID()))
 	r, e := s.marker(s.admin)
 	pass(t, e)
 	old, e := s.active()
@@ -383,7 +404,7 @@ func testInterrupt(t *testing.T) {
 
 func testCompleted(t *testing.T) {
 	s := setup(t, "gateway", t.TempDir())
-	pass(t, s.start(nil))
+	pass(t, s.start(nil, randomID()))
 	pass(t, s.rotate("1", nil))
 	r, e := s.marker(s.admin)
 	pass(t, e)
@@ -419,7 +440,7 @@ func testCompleted(t *testing.T) {
 // a staged key or the just-written archive still exists.
 func testRetryLoss(t *testing.T) {
 	s := setup(t, "gateway", t.TempDir())
-	pass(t, s.start(nil))
+	pass(t, s.start(nil, randomID()))
 	r, e := s.marker(s.admin)
 	pass(t, e)
 	key, e := s.active()
@@ -467,7 +488,7 @@ func testMarkers(t *testing.T) {
 			if role == "platform" {
 				db = simulated{}
 			}
-			pass(t, s.start(db))
+			pass(t, s.manage(directory(t, dir), []string{"init", role}, db))
 			root := s.data
 			if root == "" {
 				root = s.admin
@@ -475,13 +496,13 @@ func testMarkers(t *testing.T) {
 			valid, err := s.marker(root)
 			pass(t, err)
 			pass(t, inspect(dir, []string{role}))
-			pass(t, s.start(db))
+			pass(t, s.manage(filepath.Join(dir, "membership"), []string{"init", role}, db))
 			for _, first := range []string{"z", "A", "/", "é", ""} {
 				bad := valid
 				bad.Instance = first + valid.Instance[1:]
 				pass(t, s.mark(bad))
 				fail(t, inspect(dir, []string{role}))
-				fail(t, s.start(db))
+				fail(t, s.manage(filepath.Join(dir, "membership"), []string{"init", role}, db))
 				if s.keys != "" {
 					fail(t, s.rotate("1", db))
 				}
@@ -489,7 +510,7 @@ func testMarkers(t *testing.T) {
 				unchangedMarker(t, s, bad)
 			}
 			pass(t, s.mark(valid))
-			pass(t, s.start(db))
+			pass(t, s.manage(filepath.Join(dir, "membership"), []string{"init", role}, db))
 			if s.keys != "" {
 				pass(t, s.rotate("1", db))
 				got, e := s.marker(root)
@@ -506,7 +527,7 @@ func testMarkerFields(t *testing.T) {
 	for _, role := range []string{"runner", "sandboxmanager", "platform", "gateway"} {
 		t.Run(role, func(t *testing.T) {
 			s := setup(t, role, t.TempDir())
-			pass(t, s.initialize())
+			pass(t, s.initialize(randomID()))
 			root := s.data
 			if root == "" {
 				root = s.admin

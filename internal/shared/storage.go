@@ -248,16 +248,14 @@ func (s Store) mark(r record) error {
 	}
 	return nil
 }
-func (s Store) initialize() error {
+func (s Store) initialize(id string) error {
 	roots := s.roots()
 	for i := 0; i < len(roots); i++ {
 		if err := errors.Join(os.Chmod(roots[i], 0700), os.Chown(roots[i], s.uid, s.gid)); err != nil {
 			return err
 		}
 	}
-	id := make([]byte, 16)
-	rand.Read(id)
-	r := record{Project: s.project, Role: s.role, Instance: fmt.Sprintf("%x", id)}
+	r := record{Project: s.project, Role: s.role, Instance: id}
 	if s.keys != "" {
 		key := make([]byte, 32)
 		rand.Read(key)
@@ -342,7 +340,7 @@ func checkLogins(dir, expected string, logins []string) error {
 	return nil
 }
 func inspect(base string, roles []string) error {
-	var paths []string
+	paths := []string{filepath.Join(base, "membership")}
 	for i := 0; i < len(roles); i++ {
 		if roles[i] == "postgres" {
 			paths = append(paths, filepath.Join(base, "cluster"), filepath.Join(base, "appauth"), filepath.Join(base, "migratorauth"))
@@ -355,7 +353,14 @@ func inspect(base string, roles []string) error {
 		return e
 	}
 	defer l.release()
-	return inspectAll(base, roles)
+	if err := inspectAll(base, roles); err != nil {
+		return err
+	}
+	if err := checkMembership(base, roles); err != nil {
+		fmt.Fprintln(os.Stderr, "installation membership mismatch: restore all matching volumes, manifest and database together")
+		return err
+	}
+	return nil
 }
 
 // Report only fixed mount targets and numeric owner configuration. An error

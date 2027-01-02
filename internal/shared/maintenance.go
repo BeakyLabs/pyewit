@@ -13,6 +13,7 @@ import (
 // Database is present only for the Platform. The caller holds one SQL
 // session lock across inspection, enrollment or rewrapping.
 type Database interface {
+	Installation() string
 	Check(key []byte, version int64) error
 	Enroll(key []byte) error
 	Change(previous, next []byte, from int64) error
@@ -29,16 +30,16 @@ func (s Store) reuse(db Database) error {
 	}
 	return nil
 }
-func (s Store) start(db Database) error {
+func (s Store) start(db Database, id string) error {
 	if !s.fresh() {
-		return s.reuse(db)
+		return errState
 	}
 	if db != nil {
 		if err := db.Check(nil, 0); err != nil {
 			return err
 		}
 	}
-	if err := s.initialize(); err != nil {
+	if err := s.initialize(id); err != nil {
 		return err
 	}
 	if s.keys != "" {
@@ -227,18 +228,17 @@ func (s Store) changeOwner(files []string) error {
 	}
 	return s.existing()
 }
-func (s Store) execute(args []string, db Database) error {
-	if len(args) == 1 && args[0] == "init" {
-		return s.start(db)
-	}
-	if len(args) == 2 && args[0] == "rotate" && s.keys != "" {
+func (s Store) execute(args []string, db Database, m membership) error {
+	if len(args) == 2 && args[0] == "rotate" && s.keys != "" && m.matches(s) {
 		return s.rotate(args[1], db)
 	}
 	if len(args) == 3 && args[0] == "owner" {
 		uid, _ := strconv.Atoi(args[1])
 		gid, _ := strconv.Atoi(args[2])
-		if uid > 0 && gid > 0 {
-			return s.reassign(owner{uid, gid})
+		prev := s
+		prev.owner = owner{uid, gid}
+		if uid > 0 && gid > 0 && m.matches(prev) {
+			return s.reassign(prev.owner)
 		}
 	}
 	return errState
@@ -248,19 +248,7 @@ func Manage(role string, args []string, db Database) error {
 	if !s.valid() {
 		return errState
 	}
-	mode := syscall.LOCK_EX
-	if len(args) == 1 && args[0] == "init" && !s.fresh() {
-		mode = syscall.LOCK_SH
-	}
-	l, e := acquire(s.roots(), mode)
-	if e != nil {
-		return e
-	}
-	defer l.release()
-	if mode == syscall.LOCK_SH {
-		return s.reuse(db)
-	}
-	return s.execute(args, db)
+	return s.manage("/storage/membership", args, db)
 }
 func Command(role string, args []string) error {
 	if len(args) > 1 && args[0] == "check" {
