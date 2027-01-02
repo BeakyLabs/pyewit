@@ -78,7 +78,7 @@ func (s Store) rotationKeys(r record, db Database) ([]byte, []byte, error) {
 	}
 	archive := filepath.Base(s.archive(r.Version))
 	if s.history(r, archive) {
-		if digest(current) != r.Digest {
+		if digest(current) != r.Digest || s.confirm(r, db, current) != nil {
 			return nil, nil, errState
 		}
 		return s.stage(previous)
@@ -86,7 +86,7 @@ func (s Store) rotationKeys(r record, db Database) ([]byte, []byte, error) {
 	if !s.history(r, archive, "pending") {
 		return nil, nil, errState
 	}
-	return s.staged(previous, current)
+	return s.staged(r, previous, current)
 }
 func (s Store) archiveCurrent(r record, key []byte) ([]byte, []byte, error) {
 	if err := s.publish(s.archive(r.Version), key); err != nil {
@@ -102,9 +102,14 @@ func (s Store) stage(previous []byte) ([]byte, []byte, error) {
 	}
 	return previous, next, nil
 }
-func (s Store) staged(previous, current []byte) ([]byte, []byte, error) {
+func (s Store) staged(r record, previous, current []byte) ([]byte, []byte, error) {
 	next, err := s.read(filepath.Join(s.admin, "pending"), 0400)
-	if err != nil || len(next) != 32 || digest(current) != digest(previous) && digest(current) != digest(next) {
+	if err != nil || len(next) != 32 || digest(next) == r.Digest || digest(current) != r.Digest && digest(current) != digest(next) {
+		return nil, nil, errState
+	}
+	// Publication writes the key, then the data marker, then the admin marker.
+	// Only these two data identities are reachable from the recorded operation.
+	if !s.matchesData(r) && (digest(current) != digest(next) || !s.matchesData(r.successor(next))) {
 		return nil, nil, errState
 	}
 	return previous, next, nil
@@ -153,6 +158,12 @@ func (s Store) completed(r record, db Database) error {
 	if e != nil || digest(key) != r.Digest || s.verifyKey(r) != nil {
 		return errState
 	}
+	if e = s.confirm(r, db, key); e != nil {
+		return e
+	}
+	return s.complete(r)
+}
+func (s Store) confirm(r record, db Database, key []byte) error {
 	if !s.matchesData(r) {
 		return errState
 	}
@@ -161,12 +172,16 @@ func (s Store) completed(r record, db Database) error {
 			return errState
 		}
 	}
-	return s.complete(r)
+	return nil
+}
+func (r record) successor(next []byte) record {
+	r.Version++
+	r.Digest = digest(next)
+	return r
 }
 func (s Store) finish(r record, next []byte) error {
 	var err error
-	r.Version++
-	r.Digest = digest(next)
+	r = r.successor(next)
 	if err = s.publish(s.current(), next); err != nil {
 		return err
 	}

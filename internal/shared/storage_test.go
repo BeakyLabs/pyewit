@@ -66,6 +66,7 @@ func TestVolumes(t *testing.T) {
 	t.Run("database", testCluster)
 	t.Run("keys", testRotation)
 	t.Run("committed", testCompleted)
+	t.Run("retry", testRetryLoss)
 	t.Run("interrupt", testInterrupt)
 	t.Run("faults", testFaults)
 	t.Run("readers", testReaders)
@@ -399,6 +400,47 @@ func testCompleted(t *testing.T) {
 	pass(t, s.publish(marker, b))
 	fail(t, s.rotate("1", nil))
 	pass(t, s.mark(r))
+	pass(t, s.rotate("1", nil))
+	pass(t, s.existing())
+}
+
+// A retried explicit command must never recreate missing state just because
+// a staged key or the just-written archive still exists.
+func testRetryLoss(t *testing.T) {
+	s := setup(t, "gateway", t.TempDir())
+	pass(t, s.start(nil))
+	r, e := s.marker(s.admin)
+	pass(t, e)
+	key, e := s.active()
+	pass(t, e)
+	pass(t, s.publish(s.archive(1), key))
+	marker := filepath.Join(s.data, "identity")
+	pending := filepath.Join(s.admin, "pending")
+	pass(t, os.Remove(marker))
+	fail(t, s.rotate("1", nil))
+	if !exact(s.admin, "identity", "1.key") {
+		t.Fatal("staged on missing data")
+	}
+	pass(t, s.mark(r))
+	fail(t, s.rotate("1", simulated{reject: true}))
+	if !exact(s.admin, "identity", "1.key") {
+		t.Fatal("staged before SQL check")
+	}
+	pass(t, s.publish(pending, key))
+	fail(t, s.rotate("1", nil))
+	next := make([]byte, 32)
+	pass(t, s.publish(pending, next))
+	pass(t, os.Remove(marker))
+	fail(t, s.rotate("1", nil))
+	if !exact(s.data) {
+		t.Fatal("replaced lost marker")
+	}
+	pass(t, s.publish(s.current(), next))
+	fail(t, s.rotate("1", nil))
+	r.Version++
+	r.Digest = digest(next)
+	b, _ := json.Marshal(r)
+	pass(t, s.publish(marker, b))
 	pass(t, s.rotate("1", nil))
 	pass(t, s.existing())
 }
