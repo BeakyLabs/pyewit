@@ -64,6 +64,8 @@ def negative():
         ("internal/gateway", "bridge", "internal/runner"),
         ("internal/shared", None, "internal/platform"),
         ("internal/shared", "helper", "internal/platform"),
+        ("internal/shared", None, "internal/platform/leaf"),
+        ("internal/shared", "helper", "internal/platform/leaf"),
         ("cmd/gateway", None, "internal/platform"),
         ("internal/platform/example", None, "github.com/lib/pq"),
     ]:
@@ -73,9 +75,17 @@ def negative():
                 shutil.copy(file, root)
             for tree in ("cmd", "internal"):
                 shutil.copytree(tree, root / tree)
+            if dest.endswith("/leaf"):
+                (root / dest).mkdir()
+                (root / dest / "leaf.go").write_text("package leaf\n")
             if via:
                 fixture(root, via + "/proxy.go", dest)
             fixture(root, src + "/bad.go", via or dest)
+            if src == "internal/shared" and dest == "internal/platform":
+                # Platform now imports shared. Exercise the same forbidden edges
+                # through test imports so go list can return the complete graph
+                # instead of stopping at a production import cycle.
+                (root / src / "bad.go").rename(root / src / "bad_test.go")
             if src.startswith("cmd"):
                 f = root / src / "bad.go"
                 f.write_text(f.read_text().replace("package gateway", "package main"))
@@ -86,7 +96,7 @@ def negative():
                     raise
             else:
                 raise RuntimeError(f"accepted {src} -> {dest}")
-    print("architecture OK • 6 forbidden graphs rejected")
+    print("architecture OK • 8 forbidden graphs rejected")
 
 
 if __name__ == "__main__":
