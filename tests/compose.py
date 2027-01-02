@@ -204,6 +204,24 @@ def verify(package, directory, values, builds, external=None):
         for name in set(services) - {"postgres", MIGRATOR}:
             docker("tag", builds[name], services[name]["image"])
         if external:
+            missing = directory / "missing-ca.pem"
+            failure = compose(
+                "up",
+                "--pull",
+                "never",
+                "-d",
+                env_file=False,
+                settings=values | {"PYEWIT_DB_CA_FILE": str(missing)},
+                check=False,
+            )
+            require(
+                failure.returncode
+                and str(missing) in failure.stderr
+                and not missing.exists()
+                and not compose("ps", "-q").stdout.strip(),
+                "missing CA must not create a directory or start a client",
+            )
+            compose("down", "--volumes")
             failure = compose(
                 "up",
                 "--pull",

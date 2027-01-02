@@ -315,6 +315,32 @@ def configuration(compose, values, services, base, directory, clean):
                 ),
                 "unsafe required setting",
             )
+    if "PYEWIT_DB_CA_FILE" in values:
+        for path in ("", "/test/alternative.pem"):
+            clients = json.loads(
+                compose(
+                    "config",
+                    "--format",
+                    "json",
+                    env_file=False,
+                    settings=values | {"PYEWIT_DB_CA_FILE": path},
+                ).stdout
+            )["services"]
+            for role in ("platform", "pyewit-migrator"):
+                mounts = [
+                    m
+                    for m in clients[role]["volumes"]
+                    if m["target"] == "/run/db/ca.pem"
+                ]
+                require(
+                    len(mounts) == 1
+                    and mounts[0]["type"] == "bind"
+                    and mounts[0]["source"]
+                    == (path or "/etc/ssl/certs/ca-certificates.crt")
+                    and mounts[0].get("read_only") is True
+                    and not mounts[0].get("bind", {}).get("create_host_path"),
+                    "unsafe CA mount",
+                )
     advanced = {
         "PYEWIT_GATEWAY_DATA": "/test/gateway",
         "PYEWIT_RUNNER_DATA": "/test/runner",

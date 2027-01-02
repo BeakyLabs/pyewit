@@ -24,7 +24,12 @@ services:
       PYEWIT_DB_CA: /run/db/ca.pem
     volumes:
       - ${PYEWIT_KEY_DIR:-pyewitkeys}:/run/keys:ro
-      - ${PYEWIT_DB_CA_FILE:-/etc/ssl/certs/ca-certificates.crt}:/run/db/ca.pem:ro
+      - type: bind
+        source: ${PYEWIT_DB_CA_FILE:-/etc/ssl/certs/ca-certificates.crt}
+        target: /run/db/ca.pem
+        read_only: true
+        bind:
+          create_host_path: false
     networks:
       default: {}
       proxy:
@@ -53,7 +58,12 @@ services:
       PYEWIT_DB_CA: /run/db/ca.pem
     volumes:
       - ${PYEWIT_KEY_DIR:-pyewitkeys}:/run/keys:rw
-      - ${PYEWIT_DB_CA_FILE:-/etc/ssl/certs/ca-certificates.crt}:/run/db/ca.pem:ro
+      - type: bind
+        source: ${PYEWIT_DB_CA_FILE:-/etc/ssl/certs/ca-certificates.crt}
+        target: /run/db/ca.pem
+        read_only: true
+        bind:
+          create_host_path: false
 volumes:
   pyewitkeys: {}
 networks:
