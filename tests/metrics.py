@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 
 from git_lab import isolated
-from postgres import integration_suite
+from postgres import IMAGE, integration_suite
 from process import exercise
 
 REPORTS = Path("reports")
@@ -88,6 +88,78 @@ def save(name, table):
         print(name, component, row)
 
 
+def storage_contract(work, directory, output, instrumented):
+    test = work / "storage-test"
+    options = [] if instrumented else ["-cover", "-covermode=set"]
+    run(
+        "go",
+        "test",
+        "-buildvcs=false",
+        "-c",
+        "-o",
+        test,
+        *options,
+        "./internal/shared",
+        cwd=work if instrumented else Path.cwd(),
+    )
+
+    def execute(binary, *args):
+        invocation = [
+            "docker",
+            "run",
+            "--rm",
+            "--network",
+            "none",
+            "--read-only",
+            "--cap-drop",
+            "ALL",
+            "--cap-add",
+            "CHOWN",
+            "--cap-add",
+            "DAC_OVERRIDE",
+            "--cap-add",
+            "FOWNER",
+            "--security-opt",
+            "no-new-privileges",
+            "--tmpfs",
+            "/tmp:rw,noexec",
+            "--tmpfs",
+            "/storage:rw,noexec",
+            "--tmpfs",
+            "/failure:rw,size=4096",
+            "--tmpfs",
+            "/check/runnerdata:rw,mode=0755",
+            "--mount",
+            f"type=bind,src={binary.resolve()},dst=/probe,readonly",
+            "--mount",
+            f"type=bind,src={output.resolve()},dst=/output",
+            "-e",
+            "OBSERVED=/output",
+            "-e",
+            "GOCOVERDIR=/output",
+            "-e",
+            "PYEWIT_PROJECT=probe",
+            "-e",
+            "PYEWIT_RUNNER_UID=10003",
+            "-e",
+            "PYEWIT_RUNNER_GID=10003",
+            "--entrypoint",
+            "/probe",
+            IMAGE,
+            *args,
+        ]
+        subprocess.run(invocation, check=True, timeout=60)
+
+    execute(
+        test,
+        "-volumes",
+        "-test.v",
+        *([] if instrumented else ["-test.gocoverdir=/output"]),
+    )
+    for role in ("platform", "runner"):
+        execute(directory / role, "check", "runner")
+
+
 def instrument(work, items):
     """Wrap each Boolean expression on an isolated copy without changing short circuiting."""
     observed = work / "observed"
@@ -96,6 +168,7 @@ def instrument(work, items):
         shutil.copytree(name, work / name)
     for name in ("go.mod", "go.sum"):
         shutil.copy(name, work)
+    locations = {}
     probes = collections.defaultdict(list)
     for component, item in items:
         path = work / item["File"]
@@ -103,6 +176,7 @@ def instrument(work, items):
         edits = collections.defaultdict(list)
         for index, cond in enumerate(item["Conditions"] or []):
             key = item["File"].replace("/", "_") + str(index)
+            locations[key] = (item["File"], data.count(b"\n", 0, cond["Start"]) + 1)
             probes[component].extend([key + "true", key + "false"])
             edits[cond["Start"]].append(f'phaseProbe("{key}", '.encode())
             edits[cond["End"]].append(b")")
@@ -125,8 +199,13 @@ func phaseProbe(id string, result bool) bool {
     binaries = work / "instrumented"
     binaries.mkdir()
     run("go", "build", "-buildvcs=false", "-o", binaries, "./cmd/...", cwd=work)
+    storage_contract(work, binaries, observed, True)
     exercise(binaries, {"OBSERVED": str(observed)})
     integration_suite(binaries / "platform", {"OBSERVED": str(observed)}, work, run)
+    for key, loc in locations.items():
+        for result in ("true", "false"):
+            if not (observed / (key + result)).exists():
+                print("missing probe", *loc, result, key)
     return {
         k: [sum((observed / key).exists() for key in v), len(v)]
         for k, v in probes.items()
@@ -224,6 +303,7 @@ def coverage(work, items):
         binary,
         "./cmd/...",
     )
+    storage_contract(work, binary, counters, False)
     exercise(binary, {"GOCOVERDIR": str(counters)})
     integration_suite(binary / "platform", {"GOCOVERDIR": str(counters)}, work, run)
     profile = REPORTS / "coverage.out"
@@ -245,6 +325,8 @@ def coverage(work, items):
         if not blocks[name]:
             raise RuntimeError("missing file " + name)
         for first, last, count, hits in blocks[name]:
+            if count and not hits:
+                print("missed", name, first, last)
             table["statements"][0] += count if hits else 0
             table["statements"][1] += count
         for line in set(item["Lines"] or []):

@@ -33,8 +33,9 @@ type Store struct {
 
 func (s Store) current() string { return filepath.Join(s.keys, s.role+".key") }
 func (s Store) roots() []string {
-	return slices.DeleteFunc([]string{s.data, s.keys, s.admin}, func(v string) bool { return v == "" })
+	return slices.DeleteFunc([]string{s.data, s.keys, s.admin}, absent)
 }
+func absent(v string) bool   { return v == "" }
 func digest(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
 func (o owner) accepts(path string, mode os.FileMode) bool {
 	st, err := os.Lstat(path)
@@ -93,10 +94,15 @@ func (s Store) active() ([]byte, error) {
 	}
 	return b, nil
 }
-func (s Store) history(r record) bool {
+func (s Store) history(r record, extra ...string) bool {
 	entries, err := os.ReadDir(s.admin)
-	if err != nil || int64(len(entries)) != r.Version {
+	if err != nil || int64(len(entries)-len(extra)) != r.Version {
 		return false
+	}
+	for i := 0; i < len(extra); i++ {
+		if _, err := os.Lstat(filepath.Join(s.admin, extra[i])); err != nil {
+			return false
+		}
 	}
 	for v := int64(1); v < r.Version; v++ {
 		key, e := s.read(s.archive(v), 0400)
@@ -106,12 +112,18 @@ func (s Store) history(r record) bool {
 	}
 	return true
 }
-func (s Store) existing() error {
+func (s Store) owners() error {
 	roots := s.roots()
 	for i := 0; i < len(roots); i++ {
 		if !s.accepts(roots[i], os.ModeDir|0700) {
 			return errState
 		}
+	}
+	return nil
+}
+func (s Store) existing() error {
+	if err := s.owners(); err != nil {
+		return err
 	}
 	return s.contents()
 }
@@ -158,23 +170,33 @@ func lock(path string, mode int) (*os.File, error) {
 	}
 	return dir, nil
 }
-func locked(paths []string, mode int, action func() error) error {
-	if len(paths) == 0 {
-		return action()
+func closeFile(f *os.File) { _ = f.Close() }
+
+type locks []*os.File
+
+func (l locks) release() {
+	for i := 0; i < len(l); i++ {
+		closeFile(l[i])
 	}
-	f, err := lock(paths[0], mode)
-	if err != nil {
-		return errState
+}
+func acquire(paths []string, mode int) (locks, error) {
+	var l locks
+	for i := 0; i < len(paths); i++ {
+		f, err := lock(paths[i], mode)
+		if err != nil {
+			l.release()
+			return nil, errState
+		}
+		l = append(l, f)
 	}
-	defer func() { _ = f.Close() }()
-	return locked(paths[1:], mode, action)
+	return l, nil
 }
 func (s Store) publish(path string, content []byte) error {
 	dir, err := os.Open(filepath.Dir(path))
 	if err != nil {
 		return err
 	}
-	defer func() { _ = dir.Close() }()
+	defer closeFile(dir)
 	tmp := path + ".new"
 	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0400)
 	if err != nil {
@@ -224,7 +246,10 @@ func (s Store) initialize() error {
 }
 
 func number(name string) int {
-	n, _ := strconv.ParseUint(os.Getenv(name), 10, 31)
+	n, err := strconv.ParseUint(os.Getenv(name), 10, 31)
+	if err != nil {
+		return 0
+	}
 	return int(n)
 }
 func layout(role, base string) Store {
@@ -292,6 +317,22 @@ func checkLogins(dir, expected string, logins []string) error {
 	return nil
 }
 func inspect(base string, roles []string) error {
+	var paths []string
+	for i := 0; i < len(roles); i++ {
+		if roles[i] == "postgres" {
+			paths = append(paths, filepath.Join(base, "cluster"), filepath.Join(base, "appauth"), filepath.Join(base, "migratorauth"))
+		} else {
+			paths = append(paths, layout(roles[i], base).roots()...)
+		}
+	}
+	l, e := acquire(paths, syscall.LOCK_SH)
+	if e != nil {
+		return e
+	}
+	defer l.release()
+	return inspectAll(base, roles)
+}
+func inspectAll(base string, roles []string) error {
 	uids, gids := map[int]bool{}, map[int]bool{}
 	fresh := layout(roles[0], base).fresh()
 	for i := 0; i < len(roles); i++ {
@@ -303,15 +344,13 @@ func inspect(base string, roles []string) error {
 			return errState
 		}
 		uids[s.uid], gids[s.gid] = true, true
-		err := locked(s.roots(), syscall.LOCK_SH, func() error {
-			if fresh != s.fresh() {
-				return errState
-			}
-			if fresh {
-				return nil
-			}
-			return s.existing()
-		})
+		if fresh != s.fresh() {
+			return errState
+		}
+		if fresh {
+			continue
+		}
+		err := s.existing()
 		if err != nil {
 			return fmt.Errorf("%s (expected %d:%d): %w", s.role, s.uid, s.gid, err)
 		}

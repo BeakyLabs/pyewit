@@ -184,7 +184,7 @@ def integration_suite(binary, env, work, run):
         "./internal/platform",
         cwd=work if instrumented else Path.cwd(),
     )
-    for scenario in ("previews", "ordinary", "revoked", ""):
+    for scenario in ("admin", "previews", "ordinary", "revoked", ""):
         test_cluster(binary, env, work, exe, args, scenario)
 
 
@@ -249,6 +249,7 @@ def test_cluster(binary, env, work, exe, args, scenario):
         if scenario:
             return
         base = env | {
+            "PYEWIT_PROJECT": "test",
             "PYEWIT_KEY_DIR": settings["PYEWIT_KEY_DIR"],
             "PYEWIT_DB_ADDRESS": settings["PYEWIT_DB_ADDRESS"],
             "PYEWIT_DB_TLS": settings["PYEWIT_DB_TLS"],

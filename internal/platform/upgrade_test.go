@@ -34,6 +34,10 @@ func TestUpgrade(t *testing.T) {
 		t.Skip("requires a fresh disposable upgrade database")
 	}
 	l := fixture(t)
+	if *scenario == "admin" {
+		l.administration()
+		return
+	}
 	if *scenario == "previews" {
 		l.previewsRejected()
 		return

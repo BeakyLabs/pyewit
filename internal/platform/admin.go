@@ -12,7 +12,7 @@ import (
 type adminSession struct{ *sql.Conn }
 
 func Admin(args []string) error {
-	if args[0] == "check" {
+	if args[0] == "check" && len(args) > 1 {
 		return shared.Command("platform", args)
 	}
 	if args[0] == "owner" {
@@ -66,6 +66,10 @@ func (a adminSession) Enroll(key []byte) error {
 	if _, err := a.ExecContext(ctx, checkpoint(globalScripts, organizationScripts)); err != nil {
 		return errDatabase
 	}
+	return a.register(key)
+}
+func (a adminSession) register(key []byte) error {
+	ctx := context.Background()
 	var m master
 	if err := m.read(ctx, a); err != nil {
 		return errDatabase

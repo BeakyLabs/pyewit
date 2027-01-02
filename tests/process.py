@@ -2,8 +2,11 @@
 
 import hashlib
 import http.client
+import json
+import os
 import select
 import subprocess
+import tempfile
 from pathlib import Path
 
 SETTINGS = {
@@ -129,6 +132,28 @@ def exercise(directory, extra=None):
     for role, settings in SETTINGS.items():
         binary = directory / role
         env = settings | (extra or {})
+        managed = env | {"PYEWIT_PROJECT": "exercise"}
+        reject(binary, ["init"], managed, "storage")
+        reject(binary, ["serve"], managed, "storage")
+        if role == "runner":
+            with tempfile.TemporaryDirectory() as tmp:
+                marker = Path(tmp) / "identity"
+                marker.write_text(
+                    json.dumps(
+                        {"Project": "exercise", "Role": "runner", "Instance": "1" * 32}
+                    )
+                )
+                marker.chmod(0o400)
+                lifecycle(
+                    binary,
+                    role,
+                    managed
+                    | {
+                        "PYEWIT_RUNNER_UID": str(os.getuid()),
+                        "PYEWIT_RUNNER_GID": str(os.getgid()),
+                        "PYEWIT_RUNNER_DATA": tmp,
+                    },
+                )
         if role == "platform":
             reject(
                 binary,

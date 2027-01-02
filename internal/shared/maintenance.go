@@ -18,17 +18,20 @@ type Database interface {
 	Change(previous, next []byte, from int64) error
 }
 
+func (s Store) reuse(db Database) error {
+	if err := s.existing(); err != nil {
+		return err
+	}
+	if db != nil {
+		key, _ := s.active()
+		r, _ := s.marker(s.admin)
+		return db.Check(key, r.Version)
+	}
+	return nil
+}
 func (s Store) start(db Database) error {
 	if !s.fresh() {
-		if err := s.existing(); err != nil {
-			return err
-		}
-		if db != nil {
-			key, _ := s.active()
-			r, _ := s.marker(s.admin)
-			return db.Check(key, r.Version)
-		}
-		return nil
+		return s.reuse(db)
 	}
 	if db != nil {
 		if err := db.Check(nil, 0); err != nil {
@@ -39,65 +42,87 @@ func (s Store) start(db Database) error {
 		return err
 	}
 	if s.keys != "" {
-		key, err := s.active()
-		if err != nil {
-			return err
-		}
-		if db != nil {
-			return db.Enroll(key)
-		}
-		r, _ := s.marker(s.admin)
-		r.remind()
+		return s.enroll(db)
 	}
+	return nil
+}
+func (s Store) enroll(db Database) error {
+	key, err := s.active()
+	if err != nil {
+		return err
+	}
+	if db != nil {
+		return db.Enroll(key)
+	}
+	r, _ := s.marker(s.admin)
+	r.remind()
 	return nil
 }
 func (r record) remind() {
 	fmt.Fprintf(os.Stderr, "%s %s master key %d -> %d: back up the new version separately and retain versions needed by existing backups\n", r.Role, r.Instance, r.Version-1, r.Version)
 }
-func (s Store) rotationKeys(r record) ([]byte, []byte, error) {
-
-	previous, err := s.read(s.archive(r.Version), 0400)
-	if err != nil && s.existing() == nil {
-		previous, err = s.active()
-		if err != nil {
-			return nil, nil, err
-		}
-		if err = s.publish(s.archive(r.Version), previous); err != nil {
-			return nil, nil, err
-		}
+func (s Store) rotationKeys(r record, db Database) ([]byte, []byte, error) {
+	current, err := s.active()
+	if err != nil {
+		return nil, nil, err
 	}
-	if len(previous) != 32 || digest(previous) != r.Digest {
+	if s.history(r) {
+		if err = s.reuse(db); err != nil {
+			return nil, nil, err
+		}
+		return s.archiveCurrent(r, current)
+	}
+	previous, err := s.read(s.archive(r.Version), 0400)
+	if err != nil || digest(previous) != r.Digest {
 		return nil, nil, errState
 	}
-	return s.stage(previous)
+	archive := filepath.Base(s.archive(r.Version))
+	if s.history(r, archive) {
+		if digest(current) != r.Digest {
+			return nil, nil, errState
+		}
+		return s.stage(previous)
+	}
+	if !s.history(r, archive, "pending") {
+		return nil, nil, errState
+	}
+	return s.staged(previous, current)
+}
+func (s Store) archiveCurrent(r record, key []byte) ([]byte, []byte, error) {
+	if err := s.publish(s.archive(r.Version), key); err != nil {
+		return nil, nil, err
+	}
+	return s.stage(key)
 }
 func (s Store) stage(previous []byte) ([]byte, []byte, error) {
-	pending := filepath.Join(s.admin, "pending")
-	if _, err := os.Lstat(pending); errors.Is(err, os.ErrNotExist) {
-		next := make([]byte, 32)
-		rand.Read(next)
-		if err = s.publish(pending, next); err != nil {
-			return nil, nil, err
-		}
+	next := make([]byte, 32)
+	rand.Read(next)
+	if err := s.publish(filepath.Join(s.admin, "pending"), next); err != nil {
+		return nil, nil, err
 	}
-	next, err := s.read(pending, 0400)
-	if err != nil || len(next) != 32 {
+	return previous, next, nil
+}
+func (s Store) staged(previous, current []byte) ([]byte, []byte, error) {
+	next, err := s.read(filepath.Join(s.admin, "pending"), 0400)
+	if err != nil || len(next) != 32 || digest(current) != digest(previous) && digest(current) != digest(next) {
 		return nil, nil, errState
 	}
 	return previous, next, nil
 }
+func (s Store) rotatable(r record, from string) bool {
+	return r.Version > 0 && strconv.FormatInt(r.Version, 10) == from && s.owners() == nil
+}
 func (s Store) rotate(from string, db Database) error {
 	r, err := s.marker(s.admin)
-	if err != nil || r.Version < 1 || strconv.FormatInt(r.Version, 10) != from {
+	if err != nil {
 		return errState
 	}
-	old, next, err := s.rotationKeys(r)
+	if !s.rotatable(r, from) {
+		return errState
+	}
+	old, next, err := s.rotationKeys(r, db)
 	if err != nil {
 		return err
-	}
-	current, err := s.active()
-	if err != nil || digest(current) != r.Digest && digest(current) != digest(next) {
-		return errState
 	}
 	if db != nil {
 		if err = db.Change(old, next, r.Version); err != nil {
@@ -142,6 +167,9 @@ func (s Store) reassign(old owner) error {
 			files = append(files, s.archive(i))
 		}
 	}
+	return s.changeOwner(files)
+}
+func (s Store) changeOwner(files []string) error {
 	for i := 0; i < len(files); i++ {
 		if err := os.Lchown(files[i], s.uid, s.gid); err != nil {
 			return err
@@ -174,7 +202,15 @@ func Manage(role string, args []string, db Database) error {
 	if len(args) == 1 && args[0] == "init" && !s.fresh() {
 		mode = syscall.LOCK_SH
 	}
-	return locked(s.roots(), mode, func() error { return s.execute(args, db) })
+	l, e := acquire(s.roots(), mode)
+	if e != nil {
+		return e
+	}
+	defer l.release()
+	if mode == syscall.LOCK_SH {
+		return s.reuse(db)
+	}
+	return s.execute(args, db)
 }
 func Command(role string, args []string) error {
 	if len(args) > 1 && args[0] == "check" {
@@ -209,7 +245,7 @@ func WithKey(run func()) int {
 	if err != nil {
 		return StorageError("platform")
 	}
-	defer func() { _ = f.Close() }()
+	defer closeFile(f)
 	run()
 	return 0
 }

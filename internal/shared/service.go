@@ -30,7 +30,7 @@ func Run(role string, validate func() error) int {
 		if err != nil {
 			return StorageError(role)
 		}
-		defer func() { _ = lease.Close() }()
+		defer closeFile(lease)
 	}
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
