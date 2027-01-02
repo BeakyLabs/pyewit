@@ -22,7 +22,7 @@ WORKER = (
 )
 EXPORTER = "type=docker,oci-mediatypes=true,compression=gzip,rewrite-timestamp=true"
 ROLES = {
-    "platform": ("pyewit", "run/keys"),
+    "platform": ("pyewit", "run/secrets"),
     "gateway": ("pyewit-gateway", "var/lib/pyewit/gateway"),
     "runner": ("pyewit-runner", "var/lib/pyewit/runner"),
     "sandboxmanager": ("pyewit-sandbox-manager", "var/lib/pyewit/sandboxes"),

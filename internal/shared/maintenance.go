@@ -117,6 +117,9 @@ func (s Store) rotate(from string, db Database) error {
 	if err != nil {
 		return errState
 	}
+	if strconv.FormatInt(r.Version-1, 10) == from && r.Version > 1 {
+		return s.completed(r, db)
+	}
 	if !s.rotatable(r, from) {
 		return errState
 	}
@@ -131,6 +134,35 @@ func (s Store) rotate(from string, db Database) error {
 	}
 	return s.finish(r, next)
 }
+
+func (s Store) matchesData(r record) bool {
+	if s.data == "" {
+		return true
+	}
+	data, e := s.marker(s.data)
+	return e == nil && data == r
+}
+
+// The final admin record may already be durable after an interrupted rotation.
+// A retry can only acknowledge exactly the already published key.
+func (s Store) completed(r record, db Database) error {
+	if s.owners() != nil || !s.history(r, "pending") {
+		return errState
+	}
+	key, e := s.read(filepath.Join(s.admin, "pending"), 0400)
+	if e != nil || digest(key) != r.Digest || s.verifyKey(r) != nil {
+		return errState
+	}
+	if !s.matchesData(r) {
+		return errState
+	}
+	if db != nil {
+		if err := db.Check(key, r.Version); err != nil {
+			return errState
+		}
+	}
+	return s.complete(r)
+}
 func (s Store) finish(r record, next []byte) error {
 	var err error
 	r.Version++
@@ -141,7 +173,10 @@ func (s Store) finish(r record, next []byte) error {
 	if err = s.mark(r); err != nil {
 		return err
 	}
-	if err = os.Remove(filepath.Join(s.admin, "pending")); err != nil {
+	return s.complete(r)
+}
+func (s Store) complete(r record) error {
+	if err := os.Remove(filepath.Join(s.admin, "pending")); err != nil {
 		return err
 	}
 	r.remind()
