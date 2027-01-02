@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/lib/pq"
 )
 
 func (l *lab) secret(id int64) string {
@@ -145,20 +147,32 @@ func (l *lab) rotate(first master) {
 	denied(t, l.migrate(globalScripts, organizationScripts))
 	_, err := l.admin.Exec("UPDATE pyewit.installation SET key_check=$1", first.proof)
 	must(t, err)
-	t.Setenv("PYEWIT_MASTER_ROTATE_FROM", "invalid")
-	denied(t, l.migrate(globalScripts, organizationScripts))
-	t.Setenv("PYEWIT_MASTER_ROTATE_FROM", "1")
+	for _, value := range []string{"invalid", "1"} {
+		t.Setenv("PYEWIT_MASTER_ROTATE_FROM", value)
+		l.success()
+		expect(t, l.admin, "SELECT key_version FROM pyewit.installation", 1)
+	}
+	denied(t, l.rotateSQL("invalid"))
+	denied(t, l.rotateSQL("0"))
+	must(t, l.withMigrator(func(c *sql.Conn) error {
+		_, lockErr := c.ExecContext(ctx, "SELECT pg_advisory_lock(724009)")
+		must(t, lockErr)
+		denied(t, l.rotateSQL("1"))
+		return nil
+	}))
 	l.transitionFailures()
 	// Abort at publication. Neither the old envelope nor its version may change.
 	run(t, l.admin, "ALTER TABLE pyewit.installation ADD CONSTRAINT old_only CHECK(key_version=1)")
-	denied(t, l.migrate(globalScripts, organizationScripts))
+	denied(t, l.rotateSQL("1"))
 	expect(t, l.admin, "SELECT key_version FROM pyewit.installation", 1)
 	run(t, l.admin, "ALTER TABLE pyewit.installation DROP CONSTRAINT old_only")
 	run(t, l.admin, "UPDATE pyewit.organizations SET sealed=decode('10','hex') WHERE id=1")
-	denied(t, l.migrate(globalScripts, organizationScripts))
+	denied(t, l.rotateSQL("1"))
 	_, err = l.admin.Exec("UPDATE pyewit.organizations SET sealed=$1 WHERE id=1", prior)
 	must(t, err)
-	l.success()
+	must(t, l.rotateSQL("1"))
+	must(t, l.rotateSQL("1"))
+	denied(t, l.rotateSQL("invalid"))
 	l.success()
 	expect(t, l.admin, "SELECT key_version FROM pyewit.installation", 2)
 	var current master
@@ -180,7 +194,7 @@ func (l *lab) masterFaults(m master) {
 	c, err := l.app.Conn(ctx)
 	must(t, err)
 	must(t, c.Close())
-	_, err = loadMaster(ctx, c, nil)
+	_, err = loadMaster(ctx, c)
 	denied(t, err)
 	_, err = m.rotate(ctx, c, nil)
 	denied(t, err)
@@ -228,6 +242,26 @@ func (l *lab) revocation(pw string) {
 	expect(t, l.admin, "SELECT count(*) FROM pg_roles WHERE rolname='pyewit_1' AND rolcanlogin", 1)
 }
 
+// Exercise rewrapping independently of migrations. This fixture owns the
+// disposable installation and never supplies a request via the environment.
+func (l *lab) rotateSQL(from string) error {
+	return l.withMigrator(func(c *sql.Conn) error {
+		ctx := context.Background()
+		var ids pq.Int64Array
+		var m master
+		var locked bool
+		must(l.t, c.QueryRowContext(ctx, "SELECT pg_try_advisory_lock(724009)").Scan(&locked))
+		if !locked {
+			return errDatabase
+		}
+		must(l.t, m.read(ctx, c))
+		must(l.t, m.load(false))
+		must(l.t, c.QueryRowContext(ctx, "SELECT array_agg(id ORDER BY id) FROM pyewit.organizations WHERE generation>0").Scan(&ids))
+		_, err := m.requested(ctx, c, ids, from)
+		return err
+	})
+}
+
 func (l *lab) transitionFailures() {
 	t := l.t
 	// A deferred trigger rejects COMMIT, after all envelopes were rewritten.
@@ -236,7 +270,7 @@ func (l *lab) transitionFailures() {
  BEGIN RAISE EXCEPTION 'fixture abort'; END $$;
  CREATE CONSTRAINT TRIGGER stop AFTER UPDATE OF key_version ON pyewit.installation DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION pyewit.stop_rotation();
  RESET ROLE`)
-	denied(t, l.migrate(globalScripts, organizationScripts))
+	denied(t, l.rotateSQL("1"))
 	expect(t, l.admin, "SELECT key_version FROM pyewit.installation", 1)
 	run(t, l.admin, "DROP TRIGGER stop ON pyewit.installation; DROP FUNCTION pyewit.stop_rotation()")
 }
@@ -261,6 +295,8 @@ func TestRestored(t *testing.T) {
 	}
 	cfg, err := endpoint()
 	must(t, err)
+	l := lab{t: t, cfg: cfg}
+	must(t, l.rotateSQL("2"))
 	copyCfg := cfg
 	copyCfg.Database = "recovery"
 	restored := connect(t, copyCfg, "pyewit_app", os.Getenv("PYEWIT_APP_PASSWORD"))

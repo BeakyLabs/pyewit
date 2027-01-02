@@ -121,7 +121,7 @@ func upgrade(conn *sql.Conn, global, tenant []string) error {
 	if err := conn.QueryRowContext(ctx, "SELECT array_agg(id ORDER BY id) FROM pyewit.organizations WHERE state <> 'pending'").Scan(&ids); err != nil {
 		return errDatabase
 	}
-	m, err := loadMaster(ctx, conn, ids)
+	m, err := loadMaster(ctx, conn)
 	if err != nil {
 		return errDatabase
 	}

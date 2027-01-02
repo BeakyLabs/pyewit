@@ -97,6 +97,10 @@ func fixture(t *testing.T) *lab {
 }
 
 func (l *lab) migrate(g, o []string) error {
+	return l.withMigrator(func(conn *sql.Conn) error { return upgrade(conn, g, o) })
+}
+
+func (l *lab) withMigrator(operation func(*sql.Conn) error) error {
 	cfg := l.cfg
 	cfg.User = "pyewit_migrator"
 	cfg.Password = os.Getenv("PYEWIT_MIGRATOR_PASSWORD")
@@ -107,7 +111,7 @@ func (l *lab) migrate(g, o []string) error {
 		return err
 	}
 	defer func() { _ = conn.Close() }()
-	return upgrade(conn, g, o)
+	return operation(conn)
 }
 
 func (l *lab) success() {

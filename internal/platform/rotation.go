@@ -76,7 +76,7 @@ func (m master) validStorage(initial bool) bool {
 	return err == nil && (len(entries) == 0 || len(entries) == 1 && entries[0].Name() == filepath.Base(m.path()))
 }
 
-func loadMaster(ctx context.Context, conn *sql.Conn, ids []int64) (master, error) {
+func loadMaster(ctx context.Context, conn *sql.Conn) (master, error) {
 	var m master
 	if err := conn.QueryRowContext(ctx, metadata+`
  WHERE key_check IS NOT NULL OR (key_version=1 AND NOT EXISTS
@@ -99,14 +99,14 @@ func loadMaster(ctx context.Context, conn *sql.Conn, ids []int64) (master, error
 		}
 		m.remind(0)
 	}
-	return m.requested(ctx, conn, ids, os.Getenv("PYEWIT_MASTER_ROTATE_FROM"))
+	return m, nil
 }
 
 func (m master) requested(ctx context.Context, conn *sql.Conn, ids []int64, from string) (master, error) {
 	if from == strconv.FormatInt(m.version, 10) {
 		return m.rotate(ctx, conn, ids)
 	}
-	if from != "" && from != strconv.FormatInt(m.version-1, 10) {
+	if m.version <= 1 || from != strconv.FormatInt(m.version-1, 10) {
 		return master{}, errDatabase
 	}
 	return m, nil

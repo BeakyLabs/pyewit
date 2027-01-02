@@ -300,6 +300,8 @@ def test_cluster(binary, env, work, exe, args, scenario):
             env=migrate | {"PYEWIT_MASTER_ROTATE_FROM": "2"},
             check=True,
         )
+        if sql(db, "SELECT key_version FROM pyewit.installation") != "2":
+            raise RuntimeError("an environment value triggered key rotation")
         subprocess.run(
             [exe, "-postgres", *args, "-test.run=^TestRestored$"],
             env=env | settings | {"PYEWIT_TEST_RESTORE": "yes"},

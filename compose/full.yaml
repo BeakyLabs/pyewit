@@ -45,7 +45,6 @@ services:
       PYEWIT_IMAGE_PREFIX: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}
       PYEWIT_VERSION: ${PYEWIT_VERSION:-0.3.0}
       PYEWIT_KEY_DIR: /run/keys
-      PYEWIT_MASTER_ROTATE_FROM: ${PYEWIT_MASTER_ROTATE_FROM:-}
       PYEWIT_DB_ADDRESS: pyewit-db-internal:5432
       PYEWIT_DB_TLS: disable
       PYEWIT_DB_PASSWORD_FILE: /run/db/password
