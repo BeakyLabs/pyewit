@@ -138,22 +138,25 @@ def exercise(directory, extra=None):
         if role == "runner":
             with tempfile.TemporaryDirectory() as tmp:
                 marker = Path(tmp) / "identity"
-                marker.write_text(
-                    json.dumps(
-                        {"Project": "exercise", "Role": "runner", "Instance": "1" * 32}
-                    )
-                )
+                reader = managed | {
+                    "PYEWIT_RUNNER_UID": str(os.getuid()),
+                    "PYEWIT_RUNNER_GID": str(os.getgid()),
+                    "PYEWIT_RUNNER_DATA": tmp,
+                }
+                partial = {
+                    "Project": "exercise",
+                    "Role": "runner",
+                    "Instance": "1" * 32,
+                }
+                valid = partial | {"Version": 0, "Digest": ""}
+                for bad in (partial, valid | {"Instance": "z" + "1" * 31}):
+                    marker.write_text(json.dumps(bad))
+                    marker.chmod(0o400)
+                    reject(binary, ["serve"], reader, "storage")
+                    marker.unlink()
+                marker.write_text(json.dumps(valid))
                 marker.chmod(0o400)
-                lifecycle(
-                    binary,
-                    role,
-                    managed
-                    | {
-                        "PYEWIT_RUNNER_UID": str(os.getuid()),
-                        "PYEWIT_RUNNER_GID": str(os.getgid()),
-                        "PYEWIT_RUNNER_DATA": tmp,
-                    },
-                )
+                lifecycle(binary, role, reader)
         if role == "platform":
             reject(
                 binary,
