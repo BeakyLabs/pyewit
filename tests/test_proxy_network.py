@@ -45,6 +45,51 @@ class ProxyNetwork(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     topology(exposed, "edge")
 
+    def test_manager_isolation(self):
+        model = deepcopy(CONFIG)
+        model["services"]["sandboxmanager"] = {"network_mode": "none"}
+        topology(model, "edge")
+        for change in (
+            {"networks": {"default": None}},
+            {"network_mode": "host"},
+            {"network_mode": "none", "networks": {"proxy": None}},
+            {"network_mode": "none", "ports": [{"target": 8080}]},
+        ):
+            with (
+                self.subTest(change=change),
+                self.assertRaisesRegex(RuntimeError, "manager"),
+            ):
+                model["services"]["sandboxmanager"] = change
+                topology(model, "edge")
+        for role in CONFIG["services"]:
+            with self.subTest(role=role), self.assertRaises(RuntimeError):
+                altered = deepcopy(CONFIG)
+                altered["services"][role]["network_mode"] = "none"
+                topology(altered, "edge")
+
+    def test_live_manager(self):
+        item = {
+            "Id": "fixture",
+            "HostConfig": {"NetworkMode": "none", "PortBindings": {}},
+            "NetworkSettings": {"Networks": {"none": {}}, "Ports": {}},
+        }
+        live = {"sandboxmanager": item}
+        with patch("proxy_network.docker", return_value="/sys/class/net/lo") as probe:
+            check_live(live)
+            self.assertIn("container:fixture", probe.call_args.args)
+            for interfaces in ("", "/sys/class/net/eth0\n/sys/class/net/lo"):
+                probe.return_value = interfaces
+                with self.assertRaisesRegex(RuntimeError, "manager interfaces"):
+                    check_live(live)
+            probe.return_value = "/sys/class/net/lo"
+            for key, update in (
+                ("HostConfig", {"NetworkMode": "bridge"}),
+                ("NetworkSettings", {"Networks": {"default": {}}}),
+                ("HostConfig", {"PortBindings": {"80/tcp": [{}]}}),
+            ):
+                with patch.dict(item[key], update), self.assertRaises(RuntimeError):
+                    check_live(live)
+
     def test_mode_and_network_identity(self):
         with self.assertRaises(RuntimeError):
             topology(CONFIG, "edge", True)

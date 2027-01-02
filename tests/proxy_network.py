@@ -33,6 +33,14 @@ def topology(config, name=None, external=False):
         )
     require(set(networks) == expected, "unexpected project networks")
     for role, service in services.items():
+        if role == "sandboxmanager":
+            require(
+                service.get("network_mode") == "none"
+                and not service.get("networks")
+                and not service.get("ports"),
+                "manager must use network_mode none",
+            )
+            continue
         required = {"default"}
         if bundled and role in ("postgres", "pyewit-migrator"):
             required = {"database"}
@@ -77,8 +85,36 @@ def absent(name):
     return name not in docker("network", "ls", "--format", "{{.Name}}").splitlines()
 
 
+def check_manager(item):
+    """Check both the engine configuration and the live network namespace."""
+    require(
+        item["HostConfig"]["NetworkMode"] == "none"
+        and set(item["NetworkSettings"]["Networks"]) <= {"none"},
+        "manager attached to a network",
+    )
+    interfaces = docker(
+        "run",
+        "--rm",
+        "--pull=never",
+        "--network",
+        "container:" + item["Id"],
+        "--read-only",
+        "--cap-drop=ALL",
+        "--security-opt=no-new-privileges",
+        "--user=65532:65532",
+        "--entrypoint",
+        "bash",
+        IMAGE,
+        "-ec",
+        r'printf "%s\n" /sys/class/net/*',
+    )
+    require(interfaces.splitlines() == ["/sys/class/net/lo"], "manager interfaces")
+
+
 def check_live(snapshot, name=None, project=None):
     for role, item in snapshot.items():
+        if role == "sandboxmanager":
+            check_manager(item)
         attached = item["NetworkSettings"]
         require(
             not item["HostConfig"]["PortBindings"]

@@ -16,6 +16,7 @@ services:
         source: pyewitrunnerdata
         target: ${PYEWIT_RUNNER_DATA:-/var/lib/pyewit/runner}
   sandboxmanager:
+    network_mode: none
     image: ${PYEWIT_IMAGE_PREFIX:-ghcr.io/beakylabs}/pyewit-sandbox-manager:${PYEWIT_VERSION:-0.3.0}
     pull_policy: always
     restart: unless-stopped

@@ -41,6 +41,8 @@ The Platform image includes the compiled interface and sets `PYEWIT_WEB_ADDRESS=
 
 Only the anonymous page, bundled assets and license files are available. The process serves static files from its trusted image. Do not mount writable content over `/web/dist`. A browser stores non-sensitive preferences in host cookies for up to a year. They apply across tabs and ports on that host. Cookies provide no identity or permissions. Clear the site's cookies to return to defaults.
 
+Sandbox Manager runs with `network_mode: none` in the full, runner and node packages. Keep it disconnected from application, database and proxy networks. Only its loopback interface should be present. The preview does not mount a Docker socket.
+
 ### Proxy network
 
 For `full`, `platform` and `platform-external-db`, set `PYEWIT_PROXY_NETWORK` to a distinct network name for this installation, for example a private site identifier followed by `-web`. Use a short lower-case DNS label with letters, digits and internal hyphens. Keep the whole upstream alias (including `-platform`) within 63 characters. Empty and missing names fail configuration. The three node-only packages ignore both proxy settings.
