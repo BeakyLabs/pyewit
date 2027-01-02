@@ -13,6 +13,7 @@ from pathlib import Path
 from postgres import IMAGE, database, docker, inspect, sql
 from process import check_migrations
 from proxy_network import NAME, check_live, check_settings, switch_networks, upstream
+from recovery import external_faults, gateway_faults, recovery
 from site_checks import check_platform
 from storage import (
     configuration,
@@ -212,7 +213,10 @@ def verify(package, directory, values, builds, external=None):
             compose("pull", "--policy", "missing", "postgres")
         for name in roles - {"postgres", MIGRATOR}:
             docker("tag", builds[name], services[name]["image"])
+        if package == "gateway":
+            gateway_faults(compose, project, model["volumes"], values)
         if external:
+            external_faults(compose, project, model["volumes"], values, external)
             missing = directory / "missing-ca.pem"
             failure = compose(
                 "up",
@@ -348,6 +352,8 @@ def verify(package, directory, values, builds, external=None):
         if proxy:
             switch_networks(compose, ready, values, project, verify_data)
             print(package, "proxy lifecycle OK", flush=True)
+        if package == "full":
+            recovery(compose, project, model["volumes"], base, clean | values)
         print(package, "OK", flush=True)
     finally:
         compose("down", "--volumes")
